@@ -1,0 +1,1478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soundboard</title>
+<!--
+==========================================================================
+  SOUNDBOARD  -  single file, offline, no server required.
+--------------------------------------------------------------------------
+  HOW TO USE
+   1. Save this file anywhere and double-click it. It opens in your browser.
+   2. Click "+" to add a pad, or just drag audio files onto the grid.
+   3. Click a pad to play it. SPACE = stop everything.
+   4. Sounds are stored in your browser (IndexedDB) and survive a refresh.
+   5. "Save Page" writes a .json file with the audio embedded - email it to
+      anyone, they hit "Load Page" and get your exact board.
+
+  COMPANION / STREAM DECK  (see the ? Help panel in the app for details)
+   Every pad shows a number badge (#1, #2, ...). Target it with:
+       play 3      stop 3      toggle 3     stopall
+       play STOCK/2            page MAIN            vol 60
+   Three ways to send those from Companion:
+     - MIDI      (fully offline: IAC Driver / loopMIDI + Generic MIDI module)
+     - Relay     (ntfy.sh topic + Companion "Generic: HTTP Requests" POST)
+     - WebSocket (any ws:// relay on your LAN)
+==========================================================================
+-->
+<style>
+:root{
+  --bg:#0a0d13; --panel:#111621; --panel2:#18202e; --panel3:#1f293a;
+  --line:#26324a; --line2:#334159;
+  --text:#e9eef7; --muted:#8896ad; --muted2:#5d6a80;
+  --gold:#c8a84b; --green:#1fa84f; --green2:#25c95f; --yellow:#f5c518;
+  --red:#e0413c; --blue:#3b82f6;
+  --radius:10px;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);font-family:var(--font);
+  font-size:14px;overflow:hidden;-webkit-font-smoothing:antialiased;
+}
+button,input,select{font-family:inherit;font-size:inherit;color:inherit}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#25304a;border-radius:6px;border:2px solid var(--bg)}
+::-webkit-scrollbar-thumb:hover{background:#33415d}
+
+#app{display:flex;height:100vh;width:100vw}
+
+/* ---------------- SIDEBAR ---------------- */
+#sidebar{
+  width:246px;flex:0 0 246px;background:var(--panel);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.brand{padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+.brand h1{
+  margin:0;font-size:17px;letter-spacing:.16em;font-weight:800;
+  display:flex;align-items:center;gap:8px;
+}
+.brand h1 .dotlogo{width:9px;height:9px;border-radius:50%;background:var(--gold);flex:0 0 9px}
+.brand p{margin:4px 0 0 17px;font-size:10.5px;color:var(--muted2);letter-spacing:.11em;text-transform:uppercase}
+
+.side-scroll{flex:1;overflow-y:auto;padding:12px 10px 4px}
+.sect{margin-bottom:18px}
+.sect-h{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:10px;letter-spacing:.15em;color:var(--muted2);text-transform:uppercase;
+  padding:0 6px 7px;font-weight:700;
+}
+.sect-h button{
+  background:none;border:0;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;
+  padding:0 3px;border-radius:4px;
+}
+.sect-h button:hover{color:var(--gold)}
+
+.page-row{
+  display:flex;align-items:center;gap:8px;padding:8px 9px;border-radius:8px;cursor:pointer;
+  color:var(--muted);margin-bottom:2px;user-select:none;position:relative;
+}
+.page-row:hover{background:var(--panel2);color:var(--text)}
+.page-row.active{background:var(--panel3);color:var(--text)}
+.page-row.active::before{
+  content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--gold);
+}
+.page-row .nm{flex:1;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page-row .ct{font-size:10.5px;color:var(--muted2);font-variant-numeric:tabular-nums}
+.page-row .dots{opacity:0;background:none;border:0;color:var(--muted);cursor:pointer;padding:0 2px;font-size:15px;line-height:1}
+.page-row:hover .dots{opacity:1}
+.page-row .dots:hover{color:var(--gold)}
+.page-row.stock .nm::after{
+  content:"STOCK";font-size:8px;letter-spacing:.1em;color:var(--gold);
+  border:1px solid rgba(200,168,75,.4);border-radius:3px;padding:1px 3px;margin-left:6px;vertical-align:1px;
+}
+
+.btn{
+  width:100%;display:flex;align-items:center;justify-content:center;gap:7px;
+  background:var(--panel2);border:1px solid var(--line);color:var(--text);
+  padding:9px 10px;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;
+  margin-bottom:6px;transition:background .12s,border-color .12s;
+}
+.btn:hover{background:var(--panel3);border-color:var(--line2)}
+.btn.gold{border-color:rgba(200,168,75,.45);color:var(--gold)}
+.btn.gold:hover{background:rgba(200,168,75,.1)}
+.btn.danger{border-color:rgba(224,65,60,.45);color:#ff8a86}
+.btn.danger:hover{background:rgba(224,65,60,.13)}
+.btn.sm{padding:7px 8px;font-size:11.5px;margin-bottom:5px}
+.btn-row{display:flex;gap:6px}
+.btn-row .btn{margin-bottom:6px}
+
+.field{display:flex;align-items:center;gap:8px;padding:5px 6px;font-size:11.5px;color:var(--muted)}
+.field label{flex:1;white-space:nowrap}
+.field input[type=number]{
+  width:60px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+  padding:5px 7px;font-size:11.5px;text-align:right;
+}
+.field input[type=number]:focus{outline:none;border-color:var(--gold)}
+input[type=range]{
+  -webkit-appearance:none;appearance:none;background:transparent;width:100%;height:18px;cursor:pointer;
+}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:var(--line);border-radius:3px}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--gold);
+  margin-top:-5px;border:0;
+}
+input[type=range]::-moz-range-track{height:4px;background:var(--line);border-radius:3px}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--gold);border:0}
+
+.linkstat{
+  display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;
+  background:var(--panel2);border:1px solid var(--line);margin-bottom:6px;font-size:11.5px;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:#465268;flex:0 0 8px}
+.dot.on{background:var(--green2);box-shadow:0 0 7px rgba(37,201,95,.75)}
+.dot.wait{background:var(--yellow);animation:pulse 1s infinite}
+.dot.err{background:var(--red)}
+@keyframes pulse{50%{opacity:.25}}
+.linkstat .t{flex:1;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.side-foot{padding:10px;border-top:1px solid var(--line);background:var(--panel)}
+.panic{
+  width:100%;background:rgba(224,65,60,.14);border:1px solid rgba(224,65,60,.5);color:#ff9491;
+  padding:11px;border-radius:8px;font-weight:800;letter-spacing:.14em;font-size:11.5px;cursor:pointer;
+}
+.panic:hover{background:rgba(224,65,60,.26);color:#fff}
+
+/* ---------------- MAIN ---------------- */
+main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.topbar{
+  height:58px;flex:0 0 58px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+  gap:14px;padding:0 20px;background:linear-gradient(180deg,#0e131c,#0a0d13);
+}
+.topbar h2{margin:0;font-size:16px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.topbar .sub{font-size:11px;color:var(--muted2);letter-spacing:.06em}
+.spacer{flex:1}
+.tchip{
+  display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);
+  background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:5px 11px;
+}
+.tbtn{
+  background:var(--panel2);border:1px solid var(--line);color:var(--muted);border-radius:8px;
+  width:32px;height:32px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;
+}
+.tbtn:hover{color:var(--gold);border-color:var(--line2)}
+
+#gridwrap{flex:1;overflow-y:auto;padding:20px;position:relative}
+#grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px;
+  align-content:start;
+}
+#gridwrap.dragging::after{
+  content:"DROP AUDIO FILES TO CREATE PADS";
+  position:absolute;inset:12px;border:2px dashed var(--gold);border-radius:14px;
+  display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.16em;
+  font-size:13px;color:var(--gold);background:rgba(200,168,75,.07);pointer-events:none;z-index:5;
+}
+
+/* ---------------- PAD ---------------- */
+.card{
+  position:relative;height:112px;border-radius:var(--radius);
+  background:#333e54;border:1px solid #3f4c66;color:#dbe3f0;
+  display:flex;flex-direction:column;cursor:pointer;user-select:none;overflow:hidden;
+  transition:transform .06s,background .12s,border-color .12s,box-shadow .12s;
+}
+.card:hover{background:#3a4761;border-color:#4c5b78}
+.card:active{transform:scale(.975)}
+.card.empty{
+  background:transparent;border:1px dashed #3a4661;color:var(--muted2);
+  align-items:center;justify-content:center;
+}
+.card.empty:hover{border-color:var(--gold);color:var(--gold);background:rgba(200,168,75,.05)}
+.card.playing{
+  background:var(--green);border-color:#2ee06a;color:#fff;
+  box-shadow:0 0 0 1px rgba(46,224,106,.35),0 4px 20px rgba(31,168,79,.35);
+}
+.card.warn{animation:blinkwarn .42s steps(1,end) infinite}
+@keyframes blinkwarn{
+  0%,49%{background:var(--green);border-color:#2ee06a;color:#fff;box-shadow:0 0 0 1px rgba(46,224,106,.35)}
+  50%,100%{background:var(--yellow);border-color:#ffe066;color:#20180a;box-shadow:0 0 0 1px rgba(255,224,102,.5)}
+}
+.card.dropping{border-color:var(--gold);box-shadow:0 0 0 2px rgba(200,168,75,.5)}
+
+.card .top{display:flex;align-items:flex-start;gap:6px;padding:7px 8px 0}
+.card .id{
+  font-size:9.5px;font-weight:800;letter-spacing:.06em;padding:2px 5px;border-radius:4px;
+  background:rgba(0,0,0,.3);color:rgba(255,255,255,.62);font-variant-numeric:tabular-nums;
+}
+.card.playing .id,.card.warn .id{background:rgba(0,0,0,.28);color:rgba(255,255,255,.9)}
+.card.warn .id{color:rgba(0,0,0,.65);background:rgba(0,0,0,.14)}
+.card .hk{
+  font-size:9.5px;font-weight:800;padding:2px 5px;border-radius:4px;text-transform:uppercase;
+  background:rgba(0,0,0,.22);color:rgba(255,255,255,.42);
+}
+.card .mode{
+  font-size:9px;font-weight:800;letter-spacing:.08em;padding:2px 5px;border-radius:4px;
+  background:rgba(0,0,0,.22);color:rgba(255,255,255,.45);border:0;cursor:pointer;
+}
+.card .mode:hover{color:var(--gold);background:rgba(0,0,0,.4)}
+.card .menu{
+  background:none;border:0;color:rgba(255,255,255,.4);cursor:pointer;font-size:15px;line-height:1;
+  padding:0 2px;border-radius:4px;opacity:0;
+}
+.card:hover .menu{opacity:1}
+.card .menu:hover{color:#fff}
+
+.card .lbl{
+  flex:1;display:flex;align-items:center;justify-content:center;text-align:center;
+  padding:2px 10px 6px;font-weight:700;font-size:13.5px;line-height:1.22;
+  overflow:hidden;word-break:break-word;
+}
+.card .lbl[contenteditable=true]{
+  outline:none;background:rgba(0,0,0,.35);border-radius:6px;cursor:text;
+}
+.card .meta{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:0 9px 7px;font-size:9.5px;color:rgba(255,255,255,.42);font-variant-numeric:tabular-nums;
+}
+.card.warn .meta{color:rgba(0,0,0,.55)}
+.card .prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(0,0,0,.3);display:none}
+.card.playing .prog,.card.warn .prog{display:block}
+.card .prog i{display:block;height:100%;width:0;background:rgba(255,255,255,.85)}
+
+.card.add{
+  background:transparent;border:1px dashed #3a4661;color:var(--muted2);
+  align-items:center;justify-content:center;font-size:30px;font-weight:300;
+}
+.card.add:hover{border-color:var(--gold);color:var(--gold);background:rgba(200,168,75,.05)}
+.card.add span{font-size:9.5px;letter-spacing:.16em;font-weight:800;margin-top:2px}
+
+/* ---------------- POPOVER MENU ---------------- */
+#pop{
+  position:fixed;z-index:80;min-width:186px;background:var(--panel2);border:1px solid var(--line2);
+  border-radius:10px;padding:6px;box-shadow:0 14px 40px rgba(0,0,0,.6);display:none;
+}
+#pop.show{display:block}
+#pop button{
+  display:flex;align-items:center;gap:9px;width:100%;background:none;border:0;color:var(--text);
+  padding:8px 10px;border-radius:6px;cursor:pointer;font-size:12.5px;text-align:left;
+}
+#pop button:hover{background:var(--panel3)}
+#pop button.danger{color:#ff8a86}
+#pop button.danger:hover{background:rgba(224,65,60,.15)}
+#pop .sep{height:1px;background:var(--line);margin:5px 4px}
+#pop .lab{font-size:9.5px;letter-spacing:.13em;color:var(--muted2);padding:6px 10px 3px;font-weight:700}
+#pop .slider{padding:2px 10px 8px}
+
+/* ---------------- MODAL ---------------- */
+.overlay{
+  position:fixed;inset:0;background:rgba(4,7,12,.78);backdrop-filter:blur(3px);
+  display:none;align-items:center;justify-content:center;z-index:100;padding:24px;
+}
+.overlay.show{display:flex}
+.modal{
+  width:100%;max-width:660px;max-height:86vh;background:var(--panel);border:1px solid var(--line2);
+  border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.7);
+}
+.modal header{
+  display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line);
+}
+.modal header h3{margin:0;font-size:14px;letter-spacing:.13em;font-weight:800;text-transform:uppercase}
+.modal header .x{margin-left:auto;background:none;border:0;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}
+.modal header .x:hover{color:#fff}
+.modal .body{padding:18px 20px;overflow-y:auto;font-size:13px;line-height:1.6;color:#c6d0e0}
+.tabs{display:flex;gap:6px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.tabs button{
+  background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);
+  padding:11px 12px;cursor:pointer;font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+}
+.tabs button.active{color:var(--gold);border-bottom-color:var(--gold)}
+.tabpane{display:none}
+.tabpane.active{display:block}
+.modal h4{margin:18px 0 7px;font-size:11px;letter-spacing:.13em;color:var(--gold);text-transform:uppercase}
+.modal h4:first-child{margin-top:0}
+.modal ol,.modal ul{margin:6px 0;padding-left:20px}
+.modal li{margin:4px 0}
+code,.mono{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;
+  background:#0d1219;border:1px solid var(--line);border-radius:5px;padding:1.5px 5px;color:#ffd97d;
+}
+pre{
+  background:#0d1219;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:#9ee6a8;margin:8px 0;
+  line-height:1.5;
+}
+table.cmds{width:100%;border-collapse:collapse;margin:8px 0;font-size:12.5px}
+table.cmds td{padding:5px 8px;border-bottom:1px solid var(--line)}
+table.cmds td:first-child{width:170px}
+.txt{
+  width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+  padding:9px 11px;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace;
+}
+.txt:focus{outline:none;border-color:var(--gold)}
+.row2{display:flex;gap:9px;align-items:center;margin:9px 0}
+.row2 .txt{flex:1}
+.row2 .btn{width:auto;margin:0;padding:9px 16px;white-space:nowrap}
+.note{font-size:11.5px;color:var(--muted);margin-top:8px}
+
+#toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(70px);
+  background:var(--panel3);border:1px solid var(--line2);border-radius:9px;padding:10px 16px;
+  font-size:12.5px;z-index:200;opacity:0;transition:.22s;pointer-events:none;max-width:70vw;
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast b{color:var(--gold)}
+.hide{display:none !important}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <aside id="sidebar">
+    <div class="brand">
+      <h1><span class="dotlogo"></span>SOUNDBOARD</h1>
+      <p>local &middot; offline &middot; companion ready</p>
+    </div>
+
+    <div class="side-scroll">
+
+      <div class="sect">
+        <div class="sect-h"><span>Pages</span><button id="addPage" title="New page">+</button></div>
+        <div id="pageList"></div>
+      </div>
+
+      <div class="sect">
+        <div class="sect-h"><span>Board File</span></div>
+        <button class="btn sm" id="savePage">&#8681;&nbsp; Save Page</button>
+        <button class="btn sm" id="saveAll">&#8681;&nbsp; Save All Pages</button>
+        <button class="btn sm" id="loadPage">&#8679;&nbsp; Load Page</button>
+      </div>
+
+      <div class="sect">
+        <div class="sect-h"><span>Remote / Companion</span></div>
+        <div class="linkstat"><span class="dot" id="linkDot"></span><span class="t" id="linkTxt">Not connected</span></div>
+        <button class="btn gold sm" id="openLink">Companion Link&nbsp; &#8250;</button>
+      </div>
+
+      <div class="sect">
+        <div class="sect-h"><span>Audio</span></div>
+        <div class="field"><label>Master</label><span class="mono" id="volLbl" style="background:none;border:0;color:var(--muted)">100%</span></div>
+        <div style="padding:0 6px 6px"><input type="range" id="masterVol" min="0" max="150" value="100"></div>
+        <div class="field"><label>Fade in</label><input type="number" id="fadeIn" min="0" max="2000" step="5"> <span style="color:var(--muted2)">ms</span></div>
+        <div class="field"><label>Fade out</label><input type="number" id="fadeOut" min="0" max="4000" step="5"> <span style="color:var(--muted2)">ms</span></div>
+      </div>
+
+      <div class="sect">
+        <div class="sect-h"><span>Help</span></div>
+        <button class="btn sm" id="openHelp">?&nbsp; Instructions &amp; Shortcuts</button>
+        <button class="btn sm" id="restoreStock">&#8635;&nbsp; Restore STOCK page</button>
+      </div>
+
+    </div>
+
+    <div class="side-foot">
+      <button class="panic" id="panic">STOP ALL &nbsp;(SPACE)</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="topbar">
+      <h2 id="pageTitle">MAIN</h2>
+      <span class="sub" id="pageSub">0 pads</span>
+      <div class="spacer"></div>
+      <span class="tchip hide" id="storeWarn" style="color:#ffb4b1;border-color:rgba(224,65,60,.5)" title="This browser is blocking local storage, so pads will not survive a refresh. Use Save Page to keep your board.">&#9888; Not persisting</span>
+      <div class="tchip" id="playingChip"><span class="dot" id="playDot"></span><span id="playCount">0 playing</span></div>
+      <button class="tbtn" id="topAdd" title="Add pad">+</button>
+      <button class="tbtn" id="topHelp" title="Help">?</button>
+    </div>
+    <div id="gridwrap"><div id="grid"></div></div>
+  </main>
+
+</div>
+
+<div id="pop"></div>
+<div id="toast"></div>
+<input type="file" id="filePick" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm" multiple class="hide">
+<input type="file" id="jsonPick" accept=".json,application/json" class="hide">
+
+<!-- ============ COMPANION LINK MODAL ============ -->
+<div class="overlay" id="linkModal">
+  <div class="modal">
+    <header><h3>Companion Link</h3><button class="x" data-close>&times;</button></header>
+    <div class="tabs">
+      <button data-tab="midi" class="active">MIDI</button>
+      <button data-tab="relay">Relay (ntfy)</button>
+      <button data-tab="ws">WebSocket</button>
+    </div>
+    <div class="body">
+
+      <div class="tabpane active" id="tab-midi">
+        <p style="margin-top:0">Fully offline. Companion sends MIDI notes through a virtual port, this page listens with Web MIDI. <b>Chrome / Edge only.</b></p>
+        <div class="row2">
+          <select class="txt" id="midiIn"><option value="">- select MIDI input -</option></select>
+          <button class="btn gold" id="midiEnable" style="margin:0;width:auto;padding:9px 16px">Enable</button>
+        </div>
+        <div class="row2" style="gap:14px">
+          <span style="font-size:12px;color:var(--muted)">Pad #1 = note</span>
+          <input class="txt" id="midiBase" type="number" min="0" max="120" value="36" style="width:80px;flex:0 0 80px">
+          <span style="font-size:12px;color:var(--muted)" id="midiLast">waiting&hellip;</span>
+        </div>
+        <h4>Setup</h4>
+        <ol>
+          <li><b>macOS:</b> Audio MIDI Setup &rarr; Window &rarr; Show MIDI Studio &rarr; double-click <b>IAC Driver</b> &rarr; tick "Device is online" &rarr; add a port called <code>Companion</code>.<br><b>Windows:</b> install <b>loopMIDI</b> and create a port.</li>
+          <li>In Companion add the <b>Generic: MIDI</b> module and set its output to that port.</li>
+          <li>Above, pick the same port and hit <b>Enable</b>. Play a note to confirm - it shows in the readout.</li>
+          <li>Companion button action = <b>Send Note On</b>, channel 1, note <code>36</code> fires pad <b>#1</b>, <code>37</code> fires <b>#2</b>, and so on.</li>
+        </ol>
+        <p class="note">Notes only fire pads on the page you are currently looking at. Use a Companion button that sends <code>program change</code> to switch pages, or drive pages from the Relay/WebSocket tab.</p>
+      </div>
+
+      <div class="tabpane" id="tab-relay">
+        <p style="margin-top:0">Zero install, works from anywhere, <b>needs internet</b>. This page subscribes to a public <a href="https://ntfy.sh" target="_blank" style="color:var(--gold)">ntfy.sh</a> topic; Companion POSTs to it with the plain <b>Generic: HTTP Requests</b> module.</p>
+        <div class="row2">
+          <input class="txt" id="ntfyTopic" placeholder="pick-a-private-topic-name">
+          <button class="btn gold" id="ntfyConnect">Connect</button>
+        </div>
+        <h4>Companion setup</h4>
+        <ol>
+          <li>Add the <b>Generic: HTTP Requests</b> module (no config needed).</li>
+          <li>Button action: <b>POST</b><br>URL: <code id="ntfyUrl">https://ntfy.sh/your-topic</code><br>Body: <code>play 3</code></li>
+          <li>That's it. Body text is the command - see the Help panel for the full list.</li>
+        </ol>
+        <p class="note">Use a long, private topic name; anyone who guesses it can fire your board. Keep the tab open - it reconnects on its own if the network hiccups.</p>
+      </div>
+
+      <div class="tabpane" id="tab-ws">
+        <p style="margin-top:0">LAN only, no internet. This page connects as a <b>client</b> to any WebSocket relay; whatever text it receives is executed as a command.</p>
+        <div class="row2">
+          <input class="txt" id="wsUrl" placeholder="ws://localhost:9123">
+          <button class="btn gold" id="wsConnect">Connect</button>
+        </div>
+        <h4>Two-line relay (Node.js)</h4>
+        <pre>npm i ws
+node -e "const{WebSocketServer}=require('ws');const s=new WebSocketServer({port:9123});s.on('connection',c=>c.on('message',m=>s.clients.forEach(x=>x.readyState===1&amp;&amp;x.send(m.toString()))));console.log('relay up on 9123')"</pre>
+        <ol>
+          <li>Run the relay on the machine running Companion.</li>
+          <li>Companion: <b>Generic: WebSocket Client</b> module &rarr; <code>ws://127.0.0.1:9123</code>.</li>
+          <li>Button action: <b>Send Message</b> &rarr; <code>play 3</code>.</li>
+          <li>Above, connect this page to <code>ws://&lt;that-machine-ip&gt;:9123</code>.</li>
+        </ol>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ============ HELP MODAL ============ -->
+<div class="overlay" id="helpModal">
+  <div class="modal">
+    <header><h3>Instructions</h3><button class="x" data-close>&times;</button></header>
+    <div class="body">
+      <h4>Basics</h4>
+      <ul>
+        <li>Click <b>+</b> (or the big dashed card) to add a pad. Drop audio files anywhere on the grid to create several at once.</li>
+        <li>Drop a file <b>onto an existing pad</b> to replace its sound.</li>
+        <li><b>Double-click the label</b> to rename. <b>&#8942;</b> opens the pad menu (volume, mode, move, delete).</li>
+        <li>Every pad has an <b>R</b> / <b>T</b> chip: <b>R</b> = retrigger from the top on every hit, <b>T</b> = toggle (second hit stops it).</li>
+        <li>Clips longer than 10s <b>blink green/yellow</b> for their last 3 seconds.</li>
+        <li>Every sound gets a 50 ms fade-in and 100 ms fade-out so nothing pops. Tune it in the sidebar.</li>
+      </ul>
+      <h4>Keyboard</h4>
+      <ul>
+        <li><code>1</code>&hellip;<code>0</code>, then <code>Q</code>&hellip;<code>M</code> fire pads #1&ndash;#36 on the current page (shown top-right of each pad).</li>
+        <li><code>Space</code> = stop everything. <code>Esc</code> = close panels.</li>
+      </ul>
+      <h4>Saving &amp; sharing</h4>
+      <ul>
+        <li>Audio lives in this browser (IndexedDB) and survives refreshes and reboots.</li>
+        <li><b>Save Page</b> writes a <code>.json</code> with the audio embedded &ndash; email it, they hit <b>Load Page</b> and get the identical board.</li>
+        <li>Clearing browser data wipes the board, so keep a saved <code>.json</code> as backup.</li>
+      </ul>
+      <h4>If the header says "Not persisting"</h4>
+      <p>A few browsers block local storage for files opened straight off the disk. The board still works perfectly for the session &ndash; it just forgets on refresh. Two fixes:</p>
+      <ul>
+        <li>Use <b>Save Page</b> at the end of a session and <b>Load Page</b> at the start. Nothing else needed.</li>
+        <li>Or serve the file locally once: put it in a folder, run <code>python3 -m http.server 8777</code> there, and open <code>http://localhost:8777/soundboard.html</code>. Storage works normally then.</li>
+      </ul>
+      <h4>Remote commands</h4>
+      <p>Send any of these as the message body (Relay / WebSocket) from Companion:</p>
+      <table class="cmds">
+        <tr><td><code>play 3</code></td><td>fire pad #3 on the current page</td></tr>
+        <tr><td><code>stop 3</code></td><td>fade pad #3 out</td></tr>
+        <tr><td><code>toggle 3</code></td><td>play if stopped, stop if playing</td></tr>
+        <tr><td><code>play STOCK/2</code></td><td>fire pad #2 on the page named STOCK</td></tr>
+        <tr><td><code>play Airhorn</code></td><td>fire by label (any page)</td></tr>
+        <tr><td><code>stopall</code></td><td>stop everything (also <code>panic</code>)</td></tr>
+        <tr><td><code>page STOCK</code></td><td>switch the visible page</td></tr>
+        <tr><td><code>vol 60</code></td><td>master volume, 0&ndash;150</td></tr>
+      </table>
+      <p class="note">Also accepted: <code>/play/3</code>, <code>play:3</code>, and JSON <code>{"cmd":"play","id":3}</code>. Commands are case-insensitive.</p>
+      <h4>Which link should I use?</h4>
+      <ul>
+        <li><b>MIDI</b> &ndash; best for a show. No internet, no latency, no extra software beyond the virtual MIDI port.</li>
+        <li><b>Relay (ntfy)</b> &ndash; fastest to set up, needs internet, ~100&ndash;300ms.</li>
+        <li><b>WebSocket</b> &ndash; best of both, but you run a tiny relay script on the Companion machine.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ==================================================================
+   0. TINY HELPERS
+   ================================================================== */
+const $  = (s,r)=>(r||document).querySelector(s);
+const $$ = (s,r)=>Array.from((r||document).querySelectorAll(s));
+const uid = p => (p||"x") + Math.random().toString(36).slice(2,8) + Date.now().toString(36).slice(-3);
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const fmtTime = s => { if(!isFinite(s)||s<0) s=0; const m=Math.floor(s/60), r=Math.floor(s%60);
+  return m+":"+String(r).padStart(2,"0"); };
+
+let toastT=null;
+function toast(html,ms){
+  const el=$("#toast"); el.innerHTML=html; el.classList.add("show");
+  clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove("show"), ms||1900);
+}
+
+/* ==================================================================
+   1. INDEXEDDB  (audio blobs)
+   ================================================================== */
+const DB_NAME="jm-soundboard", DB_VER=1, STORE="clips";
+let _db=null;
+function db(){
+  if(_db) return Promise.resolve(_db);
+  return new Promise((res,rej)=>{
+    const r=indexedDB.open(DB_NAME,DB_VER);
+    r.onupgradeneeded=()=>{ const d=r.result; if(!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE); };
+    r.onsuccess=()=>{ _db=r.result; res(_db); };
+    r.onerror=()=>rej(r.error);
+  });
+}
+async function dbPut(k,v){ const d=await db(); return new Promise((res,rej)=>{
+  const t=d.transaction(STORE,"readwrite"); t.objectStore(STORE).put(v,k);
+  t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); }
+async function dbGet(k){ const d=await db(); return new Promise((res,rej)=>{
+  const t=d.transaction(STORE,"readonly"); const q=t.objectStore(STORE).get(k);
+  q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
+let STORAGE_OK = true;
+function flagNoStorage(){
+  const el=document.getElementById("storeWarn");
+  if(el) el.classList.remove("hide");
+}
+async function probeStorage(){
+  try{
+    localStorage.setItem("__sbprobe__","1"); localStorage.removeItem("__sbprobe__");
+    await dbPut("__sbprobe__",{t:1}); await dbDel("__sbprobe__");
+  }catch(e){
+    STORAGE_OK=false; flagNoStorage();
+    toast("This browser is blocking local storage &mdash; pads work now but won't survive a refresh. Use <b>Save Page</b> to keep your board.", 7000);
+  }
+}
+async function dbDel(k){ const d=await db(); return new Promise((res)=>{
+  const t=d.transaction(STORE,"readwrite"); t.objectStore(STORE).delete(k);
+  t.oncomplete=()=>res(); t.onerror=()=>res(); }); }
+
+/* ==================================================================
+   2. STATE
+   ================================================================== */
+const LS_KEY="jm-soundboard-state-v1";
+const DEFAULTS = { fadeIn:50, fadeOut:100, masterVol:1,
+  linkMode:"", ntfyTopic:"", wsUrl:"ws://localhost:9123", midiPort:"", midiBase:36 };
+
+let state = { pages:[], activePage:null, settings:Object.assign({},DEFAULTS) };
+
+function loadState(){
+  try{
+    const raw=localStorage.getItem(LS_KEY);
+    if(raw){
+      const s=JSON.parse(raw);
+      if(s && Array.isArray(s.pages)){
+        state.pages = s.pages;
+        state.activePage = s.activePage;
+        state.settings = Object.assign({},DEFAULTS,s.settings||{});
+      }
+    }
+  }catch(e){ console.warn("state load failed",e); }
+  if(!state.pages.length){
+    state.pages = [ makeStockPage(), { id:uid("p"), name:"MAIN", buttons:[] } ];
+    state.activePage = state.pages[1].id;
+  }
+  if(!state.pages.some(p=>p.id===state.activePage)) state.activePage = state.pages[0].id;
+}
+let saveT=null;
+function saveState(){
+  clearTimeout(saveT);
+  saveT=setTimeout(()=>{
+    try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+    catch(e){ toast("Could not save layout: "+e.message, 4000); }
+  },200);
+}
+const activePage = ()=> state.pages.find(p=>p.id===state.activePage) || state.pages[0];
+function findButton(id){
+  for(const p of state.pages){ const b=p.buttons.find(x=>x.id===id); if(b) return {page:p,btn:b}; }
+  return null;
+}
+function newButton(o){
+  return Object.assign({ id:uid("b"), label:"", clip:null, stock:null, mode:"restart", vol:1, duration:0 }, o||{});
+}
+
+/* ==================================================================
+   3. AUDIO ENGINE
+   ================================================================== */
+let AC=null, MASTER=null;
+function ac(){
+  if(!AC){
+    AC = new (window.AudioContext||window.webkitAudioContext)();
+    MASTER = AC.createGain();
+    MASTER.gain.value = state.settings.masterVol;
+    MASTER.connect(AC.destination);
+  }
+  if(AC.state==="suspended") AC.resume();
+  return AC;
+}
+function decode(arrayBuffer){
+  const c=ac();
+  return new Promise((res,rej)=>{
+    const p = c.decodeAudioData(arrayBuffer, res, rej);
+    if(p && p.then) p.then(res,rej);
+  });
+}
+
+const buffers = new Map();            // clipId | "stock:name"  ->  AudioBuffer
+const voices  = new Map();            // buttonId -> voice
+let rafId = null;
+
+async function getBuffer(btn){
+  if(btn.stock){
+    const k="stock:"+btn.stock;
+    if(!buffers.has(k)){
+      const gen = STOCK_GEN[btn.stock];
+      if(!gen) return null;
+      buffers.set(k, gen());
+    }
+    return buffers.get(k);
+  }
+  if(!btn.clip) return null;
+  if(buffers.has(btn.clip)) return buffers.get(btn.clip);
+  const rec = await dbGet(btn.clip);
+  if(!rec || !rec.blob) return null;
+  try{
+    const buf = await decode(await rec.blob.arrayBuffer());
+    buffers.set(btn.clip, buf);
+    return buf;
+  }catch(e){ console.warn("decode failed",e); return null; }
+}
+
+function stopVoice(btnId, fadeMs){
+  const v = voices.get(btnId);
+  if(!v) return;
+  voices.delete(btnId);
+  clearTimeout(v.warnTimer); clearTimeout(v.endTimer);
+  const c = ac(), now = c.currentTime;
+  const fo = Math.max(0.005, (fadeMs==null ? state.settings.fadeOut : fadeMs)/1000);
+  try{
+    v.gain.gain.cancelScheduledValues(now);
+    v.gain.gain.setValueAtTime(Math.max(0.0001, v.gain.gain.value), now);
+    v.gain.gain.linearRampToValueAtTime(0, now+fo);
+    v.src.onended = null;
+    v.src.stop(now+fo+0.02);
+  }catch(e){}
+  paintCard(btnId);
+  updateCount();
+}
+
+function stopAll(){ Array.from(voices.keys()).forEach(id=>stopVoice(id)); }
+
+async function trigger(btn, forceMode){
+  if(!btn) return;
+  const has = btn.stock || btn.clip;
+  if(!has){ pickFileFor(btn); return; }
+  const mode = forceMode || btn.mode || "restart";
+  if(voices.has(btn.id)){
+    if(mode==="toggle" || mode==="stop"){ stopVoice(btn.id); return; }
+    stopVoice(btn.id, Math.min(state.settings.fadeOut, 45));   // quick duck, then retrigger
+  }
+  if(mode==="stop") return;
+
+  const buf = await getBuffer(btn);
+  if(!buf){ toast("No audio loaded on <b>"+(btn.label||"that pad")+"</b>"); return; }
+
+  const c=ac(), now=c.currentTime;
+  const dur = buf.duration;
+  const vol = clamp(btn.vol==null?1:btn.vol, 0, 2);
+  let fi = clamp(state.settings.fadeIn,0,4000)/1000;
+  let fo = clamp(state.settings.fadeOut,0,8000)/1000;
+  if(fi+fo > dur*0.9){ const k = (dur*0.9)/(fi+fo||1); fi*=k; fo*=k; }
+
+  const g = c.createGain(); g.connect(MASTER);
+  const src = c.createBufferSource(); src.buffer = buf; src.connect(g);
+
+  const gp = g.gain;
+  gp.setValueAtTime(0, now);
+  gp.linearRampToValueAtTime(vol, now + Math.max(fi,0.002));
+  gp.setValueAtTime(vol, now + Math.max(dur-fo, fi+0.002));
+  gp.linearRampToValueAtTime(0, now + dur);
+  src.start(now);
+
+  const v = { src, gain:g, t0:now, dur, warnTimer:null, endTimer:null, warn:false };
+  voices.set(btn.id, v);
+
+  if(dur > 10){
+    v.warnTimer = setTimeout(()=>{ if(voices.get(btn.id)===v){ v.warn=true; paintCard(btn.id); } }, (dur-3)*1000);
+  }
+  v.endTimer = setTimeout(()=>{ if(voices.get(btn.id)===v){ voices.delete(btn.id); paintCard(btn.id); updateCount(); } }, dur*1000+30);
+  src.onended = ()=>{ if(voices.get(btn.id)===v){ voices.delete(btn.id); paintCard(btn.id); updateCount(); } };
+
+  paintCard(btn.id);
+  updateCount();
+  if(!rafId) rafId = requestAnimationFrame(tickProgress);
+}
+
+function tickProgress(){
+  let any=false;
+  voices.forEach((v,id)=>{
+    any=true;
+    const el = document.querySelector('.card[data-id="'+id+'"] .prog i');
+    if(el){ const p = clamp((ac().currentTime - v.t0)/v.dur, 0, 1); el.style.width = (p*100).toFixed(2)+"%"; }
+  });
+  rafId = any ? requestAnimationFrame(tickProgress) : null;
+}
+
+/* ==================================================================
+   4. STOCK SOUNDS  (synthesised - nothing to download)
+   ================================================================== */
+function mkBuf(dur, fn){
+  const c=ac(), sr=c.sampleRate, n=Math.floor(sr*dur);
+  const b=c.createBuffer(1,n,sr), d=b.getChannelData(0);
+  let peak=0;
+  for(let i=0;i<n;i++){ const s=fn(i/sr,i,sr,n); d[i]=s; const a=Math.abs(s); if(a>peak) peak=a; }
+  if(peak>0){ const k=0.92/peak; for(let i=0;i<n;i++) d[i]*=k; }
+  // guarantee a clean head/tail
+  const ed=Math.floor(sr*0.004);
+  for(let i=0;i<ed;i++){ d[i]*=i/ed; d[n-1-i]*=i/ed; }
+  return b;
+}
+const STOCK_GEN = {
+  airhorn: ()=> mkBuf(1.7,(t)=>{
+    const env = Math.min(1,t/0.02) * (t>1.45 ? Math.max(0,(1.7-t)/0.25) : 1);
+    const bend = t<0.09 ? 0.86+0.14*(t/0.09) : 1;
+    const f0 = 233*bend*(1+0.009*Math.sin(2*Math.PI*5.6*t));
+    let s=0;
+    const det=[1,1.006,0.9935];
+    for(let k=0;k<3;k++){ const f=f0*det[k];
+      for(let h=1;h<=11;h++) s += Math.sin(2*Math.PI*f*h*t + k*1.7) * ((h%2?1:0.55)/h); }
+    return env*s*0.09;
+  }),
+  buzzer: ()=> mkBuf(1.35,(t)=>{
+    const env = Math.min(1,t/0.004) * (t>1.18 ? Math.max(0,(1.35-t)/0.17) : 1);
+    const sq = f => (Math.sin(2*Math.PI*f*t) >= 0 ? 1 : -1);
+    return env * (sq(103)*0.6 + sq(155.5)*0.4 + sq(207)*0.22 + sq(61)*0.3);
+  }),
+  applause: ()=>{ let lp=0;
+    return mkBuf(4.2,(t)=>{
+      const env = Math.min(1,t/0.18) * (t>2.3 ? Math.max(0,(4.2-t)/1.9) : 1);
+      const nz = Math.random()*2-1;
+      const imp = Math.random() < (0.0009 + 0.0011*env) ? (Math.random()*2-1)*9 : 0;
+      const s = nz*0.55 + imp;
+      lp += 0.33*(s-lp);
+      return env * ((s-lp)*0.85 + lp*0.45) * 0.35;
+    }); },
+  cheer: ()=>{ let lp=0, lp2=0;
+    return mkBuf(4.5,(t)=>{
+      const env = Math.min(1,t/0.5) * (t>2.6 ? Math.max(0,(4.5-t)/1.9) : 1);
+      const nz = Math.random()*2-1;
+      lp += 0.09*(nz-lp); lp2 += 0.5*(nz-lp2);
+      const wob = 1 + 0.25*Math.sin(2*Math.PI*1.7*t) + 0.15*Math.sin(2*Math.PI*3.3*t+1);
+      return env*wob*(lp*2.6 + (nz-lp2)*0.18)*0.4;
+    }); },
+  bell: ()=> mkBuf(2.8,(t)=>{
+    const f=523.25, p=[[1,1,3.2],[2.76,0.62,2.2],[5.4,0.34,1.5],[8.93,0.2,1.05],[13.34,0.1,0.75]];
+    let s=0; for(let i=0;i<p.length;i++) s += p[i][1]*Math.sin(2*Math.PI*f*p[i][0]*t)*Math.exp(-t*(3.4/p[i][2]));
+    return s*Math.min(1,t/0.004)*0.3;
+  }),
+  chime: ()=> mkBuf(2.4,(t)=>{
+    const n=[783.99,987.77,1174.66]; let s=0;
+    for(let k=0;k<3;k++){ const tt=t-k*0.17; if(tt<=0) continue;
+      const e=Math.exp(-tt*2.1)*Math.min(1,tt/0.005);
+      s += e*(Math.sin(2*Math.PI*n[k]*tt)+0.3*Math.sin(2*Math.PI*n[k]*2*tt)+0.12*Math.sin(2*Math.PI*n[k]*3.01*tt)); }
+    return s*0.3;
+  }),
+  rimshot: ()=> mkBuf(0.4,(t)=>{
+    const nz=(Math.random()*2-1)*Math.exp(-t*42);
+    const tone=Math.sin(2*Math.PI*(330*Math.exp(-t*17)+92)*t)*Math.exp(-t*21);
+    const click=t<0.004?(Math.random()*2-1):0;
+    return nz*0.75 + tone*0.95 + click*0.5;
+  }),
+  whoosh: ()=>{ let lp=0;
+    return mkBuf(1.25,(t)=>{
+      const env = Math.sin(Math.PI*clamp(t/1.25,0,1));
+      const k = 0.015 + 0.55*Math.sin(Math.PI*t/1.25);
+      lp += k*((Math.random()*2-1)-lp);
+      return lp*env*1.7;
+    }); },
+  trombone: ()=>{ let ph=0;
+    const base=[233.08,220.0,207.65,185.0];
+    return mkBuf(1.9,(t,i,sr)=>{
+      const idx=Math.min(3,Math.floor(t/0.4)), tt=t-idx*0.4;
+      const rel = idx===3 ? 0.85 : 0.38;
+      const f = base[idx]*(1+0.013*Math.sin(2*Math.PI*5.2*tt));
+      ph += 2*Math.PI*f/sr;
+      let s=0; for(let h=1;h<=9;h++) s += Math.sin(ph*h)*((h%2?1:0.6)/h);
+      const e = Math.min(1,tt/0.03)*Math.max(0,1-tt/rel);
+      return s*e*0.3;
+    }); }
+};
+const STOCK_LIST = [
+  ["airhorn","AIRHORN"],["buzzer","BUZZER"],["applause","APPLAUSE"],["cheer","CROWD CHEER"],
+  ["bell","BELL"],["chime","CHIME"],["rimshot","RIMSHOT"],["whoosh","WHOOSH"],["trombone","SAD TROMBONE"]
+];
+function makeStockPage(){
+  return { id:uid("p"), name:"STOCK", stock:true,
+    buttons: STOCK_LIST.map(s=>newButton({ label:s[1], stock:s[0], mode:"restart" })) };
+}
+
+/* ==================================================================
+   5. RENDER
+   ================================================================== */
+const HOTKEYS = "1234567890qwertyuiopasdfghjklzxcvbnm".split("");
+const grid=$("#grid"), gridwrap=$("#gridwrap"), pageList=$("#pageList");
+
+function render(){ renderPages(); renderGrid(); saveState(); }
+
+function renderPages(){
+  pageList.innerHTML="";
+  state.pages.forEach(p=>{
+    const row=document.createElement("div");
+    row.className="page-row"+(p.id===state.activePage?" active":"")+(p.stock?" stock":"");
+    row.innerHTML='<span class="nm"></span><span class="ct">'+p.buttons.length+'</span><button class="dots">&#8942;</button>';
+    row.querySelector(".nm").textContent=p.name;
+    row.onclick=e=>{ if(e.target.classList.contains("dots")) return; state.activePage=p.id; render(); };
+    row.querySelector(".dots").onclick=e=>{ e.stopPropagation(); pageMenu(e.currentTarget,p); };
+    pageList.appendChild(row);
+  });
+}
+
+function renderGrid(){
+  const page=activePage();
+  $("#pageTitle").textContent=page.name;
+  $("#pageSub").textContent=page.buttons.length+(page.buttons.length===1?" pad":" pads");
+  grid.innerHTML="";
+  page.buttons.forEach((b,i)=>grid.appendChild(cardFor(b,i)));
+  const add=document.createElement("div");
+  add.className="card add";
+  add.innerHTML="+<span>ADD PAD</span>";
+  add.onclick=()=>{ page.buttons.push(newButton({})); render(); };
+  grid.appendChild(add);
+  preloadPage(page);
+  updateCount();
+}
+
+function cardFor(btn,i){
+  const el=document.createElement("div");
+  el.className="card";
+  el.dataset.id=btn.id;
+  const has = !!(btn.clip||btn.stock);
+  if(!has) el.classList.add("empty");
+  const hk = HOTKEYS[i] ? HOTKEYS[i].toUpperCase() : "";
+
+  if(!has){
+    el.innerHTML =
+      '<div class="top" style="position:absolute;left:0;right:0;top:0"><span class="id">#'+(i+1)+'</span>'+
+      '<div style="flex:1"></div><button class="menu">&#8942;</button></div>'+
+      '<div style="font-size:22px;line-height:1">&#8595;</div>'+
+      '<div style="font-size:10px;letter-spacing:.12em;font-weight:700;margin-top:6px">DROP AUDIO</div>';
+  }else{
+    el.innerHTML =
+      '<div class="top">'+
+        '<span class="id">#'+(i+1)+'</span>'+
+        '<button class="mode" title="R = retrigger, T = toggle stop">'+(btn.mode==="toggle"?"T":"R")+'</button>'+
+        '<div style="flex:1"></div>'+
+        (hk?'<span class="hk">'+hk+'</span>':'')+
+        '<button class="menu">&#8942;</button>'+
+      '</div>'+
+      '<div class="lbl"></div>'+
+      '<div class="meta"><span class="dur">'+(btn.duration?fmtTime(btn.duration):"--:--")+'</span>'+
+        '<span class="vv">'+(btn.vol!=null&&btn.vol!==1?Math.round(btn.vol*100)+"%":"")+'</span></div>'+
+      '<div class="prog"><i></i></div>';
+    el.querySelector(".lbl").textContent = btn.label || "UNTITLED";
+  }
+
+  el.title = "Companion: play "+activePage().name+"/"+(i+1);
+
+  el.onclick=e=>{
+    if(e.target.closest(".menu")||e.target.closest(".mode")) return;
+    if(e.target.classList.contains("lbl") && e.target.isContentEditable) return;
+    if(!has){ pickFileFor(btn); return; }
+    trigger(btn);
+  };
+  const mBtn=el.querySelector(".menu");
+  if(mBtn) mBtn.onclick=e=>{ e.stopPropagation(); padMenu(e.currentTarget,btn); };
+  const modeBtn=el.querySelector(".mode");
+  if(modeBtn) modeBtn.onclick=e=>{ e.stopPropagation(); btn.mode = btn.mode==="toggle"?"restart":"toggle";
+    e.currentTarget.textContent = btn.mode==="toggle"?"T":"R"; saveState(); };
+  const lbl=el.querySelector(".lbl");
+  if(lbl) lbl.ondblclick=e=>{ e.stopPropagation(); editLabel(lbl,btn); };
+
+  /* per-pad drop */
+  el.addEventListener("dragover",e=>{ e.preventDefault(); e.stopPropagation(); el.classList.add("dropping"); });
+  el.addEventListener("dragleave",()=>el.classList.remove("dropping"));
+  el.addEventListener("drop",async e=>{
+    e.preventDefault(); e.stopPropagation(); el.classList.remove("dropping");
+    const f=(e.dataTransfer.files||[])[0];
+    if(f) { await assignFile(btn,f); render(); }
+  });
+
+  paintCardEl(el,btn.id);
+  return el;
+}
+
+function editLabel(lbl,btn){
+  lbl.contentEditable="true"; lbl.focus();
+  const r=document.createRange(); r.selectNodeContents(lbl);
+  const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  const done=()=>{ lbl.contentEditable="false"; btn.label=(lbl.textContent||"").trim().slice(0,60);
+    lbl.textContent=btn.label||"UNTITLED"; saveState(); };
+  lbl.onblur=done;
+  lbl.onkeydown=e=>{ e.stopPropagation();
+    if(e.key==="Enter"){ e.preventDefault(); lbl.blur(); }
+    if(e.key==="Escape"){ lbl.textContent=btn.label||"UNTITLED"; lbl.blur(); } };
+}
+
+function paintCard(id){
+  const el=document.querySelector('.card[data-id="'+id+'"]');
+  if(el) paintCardEl(el,id);
+}
+function paintCardEl(el,id){
+  const v=voices.get(id);
+  el.classList.toggle("playing", !!v);
+  el.classList.toggle("warn", !!(v&&v.warn));
+  if(!v){ const p=el.querySelector(".prog i"); if(p) p.style.width="0%"; }
+}
+function updateCount(){
+  const n=voices.size;
+  $("#playCount").textContent = n+" playing";
+  $("#playDot").className = "dot"+(n?" on":"");
+}
+
+async function preloadPage(page){
+  for(const b of page.buttons){
+    if(!(b.clip||b.stock)) continue;
+    if(b.duration) continue;
+    try{
+      const buf=await getBuffer(b);
+      if(buf){ b.duration=buf.duration;
+        const el=document.querySelector('.card[data-id="'+b.id+'"] .dur');
+        if(el) el.textContent=fmtTime(buf.duration);
+        saveState(); }
+    }catch(e){}
+  }
+}
+
+/* ==================================================================
+   6. FILES  (upload / assign)
+   ================================================================== */
+const filePick=$("#filePick"), jsonPick=$("#jsonPick");
+let pickTarget=null;
+function pickFileFor(btn){ pickTarget=btn; filePick.value=""; filePick.click(); }
+filePick.onchange=async ()=>{
+  const files=Array.from(filePick.files||[]);
+  if(!files.length) return;
+  const page=activePage();
+  if(pickTarget){ await assignFile(pickTarget,files[0]); files.shift(); pickTarget=null; }
+  for(const f of files){ const b=newButton({}); page.buttons.push(b); await assignFile(b,f); }
+  render();
+};
+
+async function assignFile(btn,file){
+  if(!file) return;
+  if(!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|m4a|aac|flac|webm|opus)$/i.test(file.name)){
+    toast("<b>"+file.name+"</b> is not an audio file"); return;
+  }
+  toast("Loading <b>"+file.name+"</b>&hellip;", 1200);
+  let buf;
+  try{ buf = await decode(await file.arrayBuffer()); }
+  catch(e){ toast("Could not decode <b>"+file.name+"</b>"); return; }
+  const old=btn.clip;
+  const clipId=uid("c");
+  try{
+    await dbPut(clipId,{ name:file.name, type:file.type, blob:file, duration:buf.duration });
+  }catch(e){
+    /* private mode / storage blocked: the pad still works this session, it just will not survive a refresh */
+    STORAGE_OK=false; flagNoStorage();
+  }
+  buffers.set(clipId,buf);
+  btn.clip=clipId; btn.stock=null; btn.duration=buf.duration;
+  if(!btn.label) btn.label = file.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").slice(0,40);
+  if(old && !state.pages.some(p=>p.buttons.some(b=>b.clip===old))){ buffers.delete(old); dbDel(old); }
+  saveState();
+}
+
+/* grid-level drop = create pads */
+["dragenter","dragover"].forEach(ev=>gridwrap.addEventListener(ev,e=>{
+  if(!e.dataTransfer || !Array.from(e.dataTransfer.types||[]).includes("Files")) return;
+  e.preventDefault(); gridwrap.classList.add("dragging");
+}));
+gridwrap.addEventListener("dragleave",e=>{ if(e.target===gridwrap) gridwrap.classList.remove("dragging"); });
+gridwrap.addEventListener("drop",async e=>{
+  e.preventDefault(); gridwrap.classList.remove("dragging");
+  const files=Array.from(e.dataTransfer.files||[]);
+  if(!files.length) return;
+  const page=activePage();
+  for(const f of files){
+    if(/\.json$/i.test(f.name)){ await importFile(f); continue; }
+    const b=newButton({}); page.buttons.push(b); await assignFile(b,f);
+  }
+  render();
+});
+
+/* ==================================================================
+   7. MENUS
+   ================================================================== */
+const pop=$("#pop");
+function showPop(anchor,html,wire){
+  pop.innerHTML=html; pop.classList.add("show");
+  const r=anchor.getBoundingClientRect();
+  const w=pop.offsetWidth, h=pop.offsetHeight;
+  let x=r.left, y=r.bottom+6;
+  if(x+w>innerWidth-10) x=innerWidth-w-10;
+  if(y+h>innerHeight-10) y=Math.max(10, r.top-h-6);
+  pop.style.left=x+"px"; pop.style.top=y+"px";
+  if(wire) wire(pop);
+}
+function hidePop(){ pop.classList.remove("show"); }
+document.addEventListener("mousedown",e=>{ if(!pop.contains(e.target)) hidePop(); });
+
+function padMenu(anchor,btn){
+  const page=activePage(), i=page.buttons.indexOf(btn);
+  showPop(anchor,
+    '<div class="lab">PAD #'+(i+1)+'</div>'+
+    '<button data-a="rename">&#9998;&nbsp; Rename</button>'+
+    '<button data-a="file">&#8679;&nbsp; '+(btn.clip||btn.stock?"Replace audio":"Load audio")+'</button>'+
+    '<button data-a="mode">&#8646;&nbsp; Mode: '+(btn.mode==="toggle"?"Toggle stop":"Retrigger")+'</button>'+
+    '<div class="lab">VOLUME <span id="pv">'+Math.round((btn.vol==null?1:btn.vol)*100)+'%</span></div>'+
+    '<div class="slider"><input type="range" id="pvr" min="0" max="150" value="'+Math.round((btn.vol==null?1:btn.vol)*100)+'"></div>'+
+    '<div class="sep"></div>'+
+    '<button data-a="left">&#8592;&nbsp; Move left</button>'+
+    '<button data-a="right">&#8594;&nbsp; Move right</button>'+
+    '<button data-a="dupe">&#10697;&nbsp; Duplicate</button>'+
+    '<div class="sep"></div>'+
+    '<button data-a="del" class="danger">&#10005;&nbsp; Delete pad</button>',
+    p=>{
+      const vr=p.querySelector("#pvr"), pv=p.querySelector("#pv");
+      vr.oninput=()=>{ btn.vol=vr.value/100; pv.textContent=vr.value+"%";
+        const c=document.querySelector('.card[data-id="'+btn.id+'"] .vv');
+        if(c) c.textContent = btn.vol!==1?Math.round(btn.vol*100)+"%":"";
+        const v=voices.get(btn.id); if(v){ try{ v.gain.gain.setTargetAtTime(btn.vol, ac().currentTime, 0.02); }catch(e){} }
+        saveState(); };
+      p.querySelectorAll("button[data-a]").forEach(b=>b.onclick=()=>{
+        const a=b.dataset.a; hidePop();
+        if(a==="rename"){ const l=document.querySelector('.card[data-id="'+btn.id+'"] .lbl'); if(l) editLabel(l,btn); }
+        if(a==="file") pickFileFor(btn);
+        if(a==="mode"){ btn.mode=btn.mode==="toggle"?"restart":"toggle"; render(); }
+        if(a==="left" && i>0){ page.buttons.splice(i,1); page.buttons.splice(i-1,0,btn); render(); }
+        if(a==="right" && i<page.buttons.length-1){ page.buttons.splice(i,1); page.buttons.splice(i+1,0,btn); render(); }
+        if(a==="dupe"){ page.buttons.splice(i+1,0,Object.assign({},btn,{id:uid("b")})); render(); }
+        if(a==="del"){ stopVoice(btn.id,20); page.buttons.splice(i,1); render(); }
+      });
+    });
+}
+
+function pageMenu(anchor,page){
+  showPop(anchor,
+    '<div class="lab">'+page.name.toUpperCase()+'</div>'+
+    '<button data-a="rename">&#9998;&nbsp; Rename page</button>'+
+    '<button data-a="export">&#8681;&nbsp; Save this page&hellip;</button>'+
+    '<button data-a="dupe">&#10697;&nbsp; Duplicate page</button>'+
+    '<button data-a="clear">&#9633;&nbsp; Clear all pads</button>'+
+    '<div class="sep"></div>'+
+    '<button data-a="del" class="danger">&#10005;&nbsp; Delete page</button>',
+    p=>p.querySelectorAll("button[data-a]").forEach(b=>b.onclick=()=>{
+      const a=b.dataset.a; hidePop();
+      if(a==="rename"){ const n=prompt("Page name:",page.name); if(n&&n.trim()){ page.name=n.trim().slice(0,28); render(); } }
+      if(a==="export") exportPages([page], page.name);
+      if(a==="dupe"){ const c=JSON.parse(JSON.stringify(page)); c.id=uid("p"); c.stock=false;
+        c.name=page.name+" copy"; c.buttons.forEach(b2=>b2.id=uid("b"));
+        state.pages.splice(state.pages.indexOf(page)+1,0,c); state.activePage=c.id; render(); }
+      if(a==="clear"){ if(confirm('Remove every pad on "'+page.name+'"?')){ page.buttons.forEach(b2=>stopVoice(b2.id,20)); page.buttons=[]; render(); } }
+      if(a==="del"){
+        if(state.pages.length<2){ toast("You need at least one page"); return; }
+        if(!confirm('Delete the page "'+page.name+'" and all its pads?')) return;
+        page.buttons.forEach(b2=>stopVoice(b2.id,20));
+        state.pages.splice(state.pages.indexOf(page),1);
+        if(state.activePage===page.id) state.activePage=state.pages[0].id;
+        render();
+      }
+    }));
+}
+
+/* ==================================================================
+   8. SAVE / LOAD  (.json with audio embedded)
+   ================================================================== */
+function blobToDataURL(b){ return new Promise(res=>{ const r=new FileReader();
+  r.onload=()=>res(r.result); r.onerror=()=>res(null); r.readAsDataURL(b); }); }
+function dataURLToBlob(u){
+  const m=/^data:([^;,]*)(;base64)?,(.*)$/.exec(u||"");
+  if(!m) return null;
+  if(m[2]){ const bin=atob(m[3]); const a=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i);
+    return new Blob([a],{type:m[1]||"audio/mpeg"}); }
+  return new Blob([decodeURIComponent(m[3])],{type:m[1]||"audio/mpeg"});
+}
+function download(name,text){
+  const b=new Blob([text],{type:"application/json"});
+  const u=URL.createObjectURL(b), a=document.createElement("a");
+  a.href=u; a.download=name; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(u); a.remove(); },400);
+}
+async function exportPages(pages,fileLabel){
+  toast("Packing audio&hellip; hang on", 6000);
+  const out={ type:"jm-soundboard", version:1, app:"Soundboard", pages:[] };
+  for(const p of pages){
+    const pg={ name:p.name, buttons:[] };
+    for(const b of p.buttons){
+      const o={ label:b.label, mode:b.mode, vol:b.vol, duration:b.duration };
+      if(b.stock){ o.stock=b.stock; }
+      else if(b.clip){
+        const rec=await dbGet(b.clip);
+        if(rec&&rec.blob){ o.audio={ name:rec.name, type:rec.type, data:await blobToDataURL(rec.blob) }; }
+      }
+      pg.buttons.push(o);
+    }
+    out.pages.push(pg);
+  }
+  const json=JSON.stringify(out);
+  const safe=(fileLabel||"soundboard").replace(/[^\w \-]+/g,"").trim().replace(/\s+/g,"-").toLowerCase();
+  download(safe+".soundboard.json", json);
+  toast("Saved <b>"+safe+".soundboard.json</b> &middot; "+(json.length/1048576).toFixed(1)+" MB", 3200);
+}
+$("#savePage").onclick=()=>exportPages([activePage()],activePage().name);
+$("#saveAll").onclick=()=>exportPages(state.pages,"all-pages");
+$("#loadPage").onclick=()=>{ jsonPick.value=""; jsonPick.click(); };
+jsonPick.onchange=async ()=>{
+  const f=(jsonPick.files||[])[0]; if(!f) return;
+  await importFile(f);
+};
+async function importFile(f){
+  let data;
+  try{ data=JSON.parse(await f.text()); }
+  catch(e){ toast("That file is not valid JSON"); return; }
+  await importPayload(data);
+}
+async function importPayload(data){
+  const pages = Array.isArray(data.pages) ? data.pages : (data.buttons ? [data] : null);
+  if(!pages){ toast("No soundboard pages found in that file"); return; }
+  toast("Importing&hellip;", 6000);
+  let added=0;
+  for(const pg of pages){
+    let name=(pg.name||"IMPORTED").slice(0,28);
+    while(state.pages.some(p=>p.name.toLowerCase()===name.toLowerCase())) name=name+" 2";
+    const page={ id:uid("p"), name, buttons:[] };
+    for(const b of (pg.buttons||[])){
+      const nb=newButton({ label:b.label||"", mode:b.mode==="toggle"?"toggle":"restart",
+                           vol:(typeof b.vol==="number"?b.vol:1), duration:b.duration||0 });
+      if(b.stock && STOCK_GEN[b.stock]) nb.stock=b.stock;
+      else if(b.audio&&b.audio.data){
+        const blob=dataURLToBlob(b.audio.data);
+        if(blob){ const id=uid("c");
+          try{ await dbPut(id,{ name:b.audio.name||"clip", type:b.audio.type||blob.type, blob, duration:b.duration||0 }); }
+          catch(e){ STORAGE_OK=false; flagNoStorage(); }
+          nb.clip=id;
+          try{ buffers.set(id, await decode(await blob.arrayBuffer())); }catch(e){}
+        }
+      }
+      page.buttons.push(nb); added++;
+    }
+    state.pages.push(page); state.activePage=page.id;
+  }
+  render();
+  toast("Loaded <b>"+pages.length+"</b> page(s), <b>"+added+"</b> pads", 3000);
+  return { pages:pages.length, added };
+}
+
+/* ==================================================================
+   9. COMMAND PARSER  (Companion / MIDI / keyboard)
+   ================================================================== */
+function resolveTarget(arg){
+  arg=String(arg==null?"":arg).trim();
+  if(!arg) return null;
+  let page=activePage(), rest=arg;
+  if(arg.indexOf("/")>-1){
+    const parts=arg.split("/");
+    const pn=parts[0].trim();
+    const found=state.pages.find(p=>p.name.toLowerCase()===pn.toLowerCase()) ||
+                state.pages.find(p=>p.id===pn) ||
+                (/^\d+$/.test(pn)? state.pages[parseInt(pn,10)-1] : null);
+    if(found){ page=found; rest=parts.slice(1).join("/").trim(); }
+  }
+  if(/^\d+$/.test(rest)){
+    const i=parseInt(rest,10)-1;
+    return page.buttons[i]||null;
+  }
+  const low=rest.toLowerCase();
+  let hit=page.buttons.find(b=>(b.label||"").toLowerCase()===low);
+  if(hit) return hit;
+  for(const p of state.pages){ hit=p.buttons.find(b=>(b.label||"").toLowerCase()===low); if(hit) return hit; }
+  for(const p of state.pages){ hit=p.buttons.find(b=>(b.label||"").toLowerCase().indexOf(low)===0); if(hit) return hit; }
+  return null;
+}
+function runCommand(raw,src){
+  const s=String(raw==null?"":raw).trim();
+  if(!s) return;
+  let cmd="",arg="";
+  if(s.charAt(0)==="{"){
+    try{ const o=JSON.parse(s);
+      cmd=String(o.cmd||o.action||o.command||"").toLowerCase();
+      arg=String(o.id!=null?o.id:(o.index!=null?o.index:(o.target!=null?o.target:(o.value!=null?o.value:""))));
+    }catch(e){}
+  }
+  if(!cmd){
+    const m=/^\/?([a-zA-Z_]+)\s*[:=\s\/]?\s*([\s\S]*)$/.exec(s);
+    if(!m) return;
+    cmd=m[1].toLowerCase(); arg=(m[2]||"").trim();
+  }
+  const label = src?("<b>"+src+"</b> &rarr; "):"";
+  switch(cmd){
+    case "play": case "fire": case "start": case "trigger": case "restart": {
+      const b=resolveTarget(arg); if(!b){ toast(label+"no pad for <b>"+arg+"</b>"); return; }
+      focusPageOf(b); trigger(b,"restart"); toast(label+"play <b>"+(b.label||arg)+"</b>"); break; }
+    case "toggle": {
+      const b=resolveTarget(arg); if(!b) return; focusPageOf(b); trigger(b,"toggle");
+      toast(label+"toggle <b>"+(b.label||arg)+"</b>"); break; }
+    case "stop": {
+      const b=resolveTarget(arg); if(!b) return; stopVoice(b.id); toast(label+"stop <b>"+(b.label||arg)+"</b>"); break; }
+    case "stopall": case "panic": case "allstop": case "stop_all":
+      stopAll(); toast(label+"<b>STOP ALL</b>"); break;
+    case "page": case "goto": {
+      const p=state.pages.find(x=>x.name.toLowerCase()===arg.toLowerCase()) ||
+              (/^\d+$/.test(arg)? state.pages[parseInt(arg,10)-1]:null);
+      if(p){ state.activePage=p.id; render(); toast(label+"page <b>"+p.name+"</b>"); } break; }
+    case "vol": case "volume": case "master": {
+      let v=parseFloat(arg); if(isNaN(v)) return;
+      if(v>2) v=v/100;
+      setMaster(clamp(v,0,1.5)); toast(label+"volume <b>"+Math.round(state.settings.masterVol*100)+"%</b>"); break; }
+    default: toast(label+"unknown command <b>"+cmd+"</b>");
+  }
+}
+function focusPageOf(btn){
+  const f=findButton(btn.id);
+  if(f && f.page.id!==state.activePage){ state.activePage=f.page.id; render(); }
+}
+function setMaster(v){
+  state.settings.masterVol=v;
+  if(MASTER){ try{ MASTER.gain.setTargetAtTime(v, ac().currentTime, 0.02); }catch(e){ MASTER.gain.value=v; } }
+  $("#masterVol").value=Math.round(v*100);
+  $("#volLbl").textContent=Math.round(v*100)+"%";
+  saveState();
+}
+/* cross-tab: a second tab of this file can drive this one */
+try{ const bc=new BroadcastChannel("jm-soundboard");
+  bc.onmessage=e=>runCommand(e.data,"tab"); }catch(e){}
+
+/* ==================================================================
+   10. REMOTE LINK  (ntfy relay / raw WebSocket / Web MIDI)
+   ================================================================== */
+const Link = {
+  ws:null, mode:"", url:"", retry:0, retryT:null, watchT:null, last:0, closing:false,
+  setStatus(cls,txt){ $("#linkDot").className="dot "+(cls||""); $("#linkTxt").textContent=txt; },
+  disconnect(){
+    this.closing=true; clearTimeout(this.retryT); clearInterval(this.watchT);
+    if(this.ws){ try{ this.ws.close(); }catch(e){} this.ws=null; }
+    this.mode=""; this.url=""; state.settings.linkMode=""; saveState();
+    this.setStatus("","Not connected");
+  },
+  connect(mode,url){
+    this.closing=false; clearTimeout(this.retryT); clearInterval(this.watchT);
+    if(this.ws){ try{ this.ws.close(); }catch(e){} this.ws=null; }
+    this.mode=mode; this.url=url;
+    state.settings.linkMode=mode; saveState();
+    this.open();
+    /* watchdog: silence for >2 min means the socket died quietly. No polling, no publishing. */
+    this.watchT=setInterval(()=>{
+      if(this.closing) return;
+      if(Date.now()-this.last > 130000){ this.last=Date.now(); this.open(); }
+    }, 30000);
+  },
+  open(){
+    if(this.ws){ try{ this.ws.onclose=null; this.ws.close(); }catch(e){} }
+    const url = this.mode==="ntfy" ? ("wss://ntfy.sh/"+encodeURIComponent(this.url)+"/ws") : this.url;
+    this.setStatus("wait", (this.mode==="ntfy"?"Relay":"WebSocket")+": connecting…");
+    let s;
+    try{ s=new WebSocket(url); }
+    catch(e){ this.setStatus("err","Bad URL"); return; }
+    this.ws=s; this.last=Date.now();
+    s.onopen=()=>{ this.retry=0; this.last=Date.now();
+      this.setStatus("on",(this.mode==="ntfy"?"Relay · "+this.url:"WS · "+this.url.replace(/^wss?:\/\//,"")));
+      toast("Companion link <b>connected</b>"); };
+    s.onmessage=ev=>{
+      this.last=Date.now();
+      let txt=ev.data;
+      if(this.mode==="ntfy"){
+        try{ const o=JSON.parse(txt);
+          if(o.event && o.event!=="message") return;      // open / keepalive / poll_request
+          txt=o.message||"";
+        }catch(e){ return; }
+      }
+      if(txt) runCommand(txt, this.mode==="ntfy"?"relay":"ws");
+    };
+    s.onerror=()=>{ this.setStatus("err","Link error"); };
+    s.onclose=()=>{
+      if(this.closing) return;
+      this.retry=Math.min(this.retry+1,5);
+      const wait=[2,4,8,15,30][this.retry-1]*1000;
+      this.setStatus("err","Reconnecting in "+(wait/1000)+"s…");
+      this.retryT=setTimeout(()=>this.open(), wait);
+    };
+  }
+};
+
+/* ---- Web MIDI ---- */
+const Midi = {
+  access:null, input:null,
+  async init(){
+    if(!navigator.requestMIDIAccess){ toast("This browser has no Web MIDI. Use Chrome or Edge."); return false; }
+    try{ this.access = await navigator.requestMIDIAccess({sysex:false}); }
+    catch(e){ toast("MIDI access denied"); return false; }
+    this.access.onstatechange=()=>this.fillSelect();
+    this.fillSelect();
+    return true;
+  },
+  fillSelect(){
+    const sel=$("#midiIn"); if(!sel||!this.access) return;
+    const cur=sel.value;
+    sel.innerHTML='<option value="">- select MIDI input -</option>';
+    this.access.inputs.forEach(i=>{
+      const o=document.createElement("option"); o.value=i.id; o.textContent=i.name; sel.appendChild(o); });
+    sel.value = cur || state.settings.midiPort || "";
+  },
+  enable(id){
+    if(!this.access) return;
+    if(this.input){ this.input.onmidimessage=null; this.input=null; }
+    let found=null; this.access.inputs.forEach(i=>{ if(i.id===id) found=i; });
+    if(!found){ toast("Pick a MIDI input first"); return; }
+    this.input=found;
+    state.settings.midiPort=id; state.settings.linkMode="midi"; saveState();
+    found.onmidimessage=e=>this.onMsg(e);
+    Link.setStatus("on","MIDI · "+found.name);
+    toast("MIDI in: <b>"+found.name+"</b>");
+  },
+  onMsg(e){
+    const d=e.data, st=d[0]&0xf0, n=d[1], v=d[2];
+    if(st===0x90 && v>0){
+      $("#midiLast").innerHTML="note <b>"+n+"</b> vel "+v;
+      const idx = n - (state.settings.midiBase|0) + 1;
+      if(idx>=1) runCommand("play "+idx, "midi");
+    }else if(st===0xC0){                       // program change -> switch page
+      $("#midiLast").innerHTML="program <b>"+n+"</b>";
+      runCommand("page "+(n+1), "midi");
+    }
+  }
+};
+
+/* ==================================================================
+   11. UI WIRING
+   ================================================================== */
+$("#addPage").onclick=()=>{
+  let n="PAGE "+(state.pages.length+1);
+  const name=prompt("New page name:",n);
+  if(!name||!name.trim()) return;
+  const p={ id:uid("p"), name:name.trim().slice(0,28), buttons:[] };
+  state.pages.push(p); state.activePage=p.id; render();
+};
+$("#topAdd").onclick=()=>{ activePage().buttons.push(newButton({})); render();
+  gridwrap.scrollTop=gridwrap.scrollHeight; };
+$("#panic").onclick=()=>{ stopAll(); toast("<b>STOP ALL</b>"); };
+$("#restoreStock").onclick=()=>{
+  const existing=state.pages.find(p=>p.name.toUpperCase()==="STOCK");
+  if(existing) state.pages.splice(state.pages.indexOf(existing),1);
+  const p=makeStockPage(); state.pages.unshift(p); state.activePage=p.id; render();
+  toast("STOCK page restored");
+};
+$("#masterVol").oninput=e=>setMaster(e.target.value/100);
+$("#fadeIn").onchange=e=>{ state.settings.fadeIn=clamp(parseInt(e.target.value,10)||0,0,2000);
+  e.target.value=state.settings.fadeIn; saveState(); };
+$("#fadeOut").onchange=e=>{ state.settings.fadeOut=clamp(parseInt(e.target.value,10)||0,0,4000);
+  e.target.value=state.settings.fadeOut; saveState(); };
+
+function openModal(id){ $(id).classList.add("show"); }
+function closeModals(){ $$(".overlay").forEach(o=>o.classList.remove("show")); }
+$("#openHelp").onclick=$("#topHelp").onclick=()=>openModal("#helpModal");
+$("#openLink").onclick=()=>{ openModal("#linkModal"); Midi.init(); };
+$$("[data-close]").forEach(b=>b.onclick=closeModals);
+$$(".overlay").forEach(o=>o.onclick=e=>{ if(e.target===o) closeModals(); });
+$$(".tabs button").forEach(b=>b.onclick=()=>{
+  const box=b.closest(".modal");
+  $$(".tabs button",box).forEach(x=>x.classList.remove("active"));
+  $$(".tabpane",box).forEach(x=>x.classList.remove("active"));
+  b.classList.add("active"); $("#tab-"+b.dataset.tab,box).classList.add("active");
+});
+$("#ntfyTopic").oninput=e=>{ $("#ntfyUrl").textContent="https://ntfy.sh/"+(e.target.value.trim()||"your-topic"); };
+$("#ntfyConnect").onclick=()=>{
+  const t=$("#ntfyTopic").value.trim().replace(/[^\w.-]/g,"");
+  if(!t){ toast("Type a topic name first"); return; }
+  $("#ntfyTopic").value=t; state.settings.ntfyTopic=t; saveState();
+  Link.connect("ntfy",t);
+};
+$("#wsConnect").onclick=()=>{
+  let u=$("#wsUrl").value.trim();
+  if(!u){ toast("Type a WebSocket URL"); return; }
+  if(!/^wss?:\/\//i.test(u)) u="ws://"+u;
+  $("#wsUrl").value=u; state.settings.wsUrl=u; saveState();
+  Link.connect("ws",u);
+};
+$("#midiEnable").onclick=async ()=>{ if(!Midi.access) await Midi.init(); Midi.enable($("#midiIn").value); };
+$("#midiBase").onchange=e=>{ state.settings.midiBase=clamp(parseInt(e.target.value,10)||36,0,120);
+  e.target.value=state.settings.midiBase; saveState(); };
+
+/* keyboard */
+document.addEventListener("keydown",e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey) return;
+  const t=e.target;
+  if(t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))){
+    if(e.key==="Escape") t.blur();
+    return;
+  }
+  if(e.key==="Escape"){ closeModals(); hidePop(); return; }
+  if(e.code==="Space"||e.key===" "){ e.preventDefault(); stopAll(); toast("<b>STOP ALL</b>"); return; }
+  const i=HOTKEYS.indexOf(e.key.toLowerCase());
+  if(i>-1){ const b=activePage().buttons[i]; if(b){ e.preventDefault(); trigger(b); } }
+});
+/* unlock audio on first interaction */
+["mousedown","keydown","touchstart"].forEach(ev=>
+  window.addEventListener(ev,()=>{ try{ ac(); }catch(e){} },{once:true}));
+
+/* ==================================================================
+   12. BOOT
+   ================================================================== */
+loadState();
+$("#fadeIn").value=state.settings.fadeIn;
+$("#fadeOut").value=state.settings.fadeOut;
+$("#masterVol").value=Math.round(state.settings.masterVol*100);
+$("#volLbl").textContent=Math.round(state.settings.masterVol*100)+"%";
+$("#ntfyTopic").value=state.settings.ntfyTopic||"";
+$("#ntfyUrl").textContent="https://ntfy.sh/"+(state.settings.ntfyTopic||"your-topic");
+$("#wsUrl").value=state.settings.wsUrl||"ws://localhost:9123";
+$("#midiBase").value=state.settings.midiBase;
+render();
+
+/* auto-reconnect the link that was in use last session */
+if(state.settings.linkMode==="ntfy" && state.settings.ntfyTopic) Link.connect("ntfy",state.settings.ntfyTopic);
+else if(state.settings.linkMode==="ws" && state.settings.wsUrl) Link.connect("ws",state.settings.wsUrl);
+else if(state.settings.linkMode==="midi"){
+  Midi.init().then(ok=>{ if(ok && state.settings.midiPort) Midi.enable(state.settings.midiPort); });
+}
+
+probeStorage();
+
+/* one-shot command from the URL:  soundboard.html?cmd=play%203 */
+(function(){
+  const q=new URLSearchParams(location.search).get("cmd");
+  if(q) setTimeout(()=>runCommand(q,"url"), 400);
+})();
+
+window.SB = { runCommand, state, trigger, stopAll, Link };   // console / automation hook
+</script>
+</body>
+</html>
