@@ -12,6 +12,7 @@ Built to be driven from a Stream Deck through Bitfocus Companion.
 1. Download [`index.html`](index.html) (or clone this repo).
 2. Double-click it. It opens in your browser.
 3. Click **+** to add a pad, or drag audio files straight onto the grid.
+   Drop an `.mp4` or `.mov` and the picture is discarded on import — the pad keeps audio only.
 4. Click a pad to play it. `Space` stops everything.
 
 Your sounds are stored inside the browser and survive refreshes and reboots. The **STOCK** page works
@@ -71,17 +72,48 @@ Point the app at `ws://<that-machine-ip>:9123`.
 
 ---
 
+## Video in, audio out
+
+Drop an `.mp4`, `.mov`, `.m4v` or video `.webm` on a pad and the app decodes the audio track and stores
+that alone. The video never lands on your board.
+
+Three things worth knowing:
+
+- The extracted audio is written as **WAV**, not MP3. A browser cannot write MP3 without a bundled
+  encoder, and shipping one would roughly triple this file. WAV is uncompressed, so **trim long clips and
+  bake them** (below) to keep the board small.
+- If stripping a small, already heavily compressed clip would actually make it *bigger*, the app keeps the
+  original file instead and tells you. Playback is audio-only either way.
+- Containers the fast decoder refuses are extracted in real time instead — a 30 s clip takes 30 s, with
+  progress shown. Rare, but it means almost anything imports.
+
+## Trimming — in and out points
+
+Pad **⋮** menu → **Trim / in & out** opens a waveform editor.
+
+- Drag the gold handles or type exact seconds. **Preview** plays just the selection.
+- **Save in / out** stores the points on the pad. Nothing is destroyed — **Full clip** restores the whole
+  thing at any time, and the points travel inside **Save Page**.
+- Trimmed pads show a ✂ next to their length, and that length is what the pad plays.
+- Fades still apply at both edges, so a trim never clicks.
+- **Bake trim into file** rewrites the stored audio down to just the selection. Use it after importing a
+  long video — it is the difference between a 40 MB board and a 2 MB one. This one is destructive: the
+  audio outside the selection is gone.
+
 ## Features
 
 - **Micro-fades** — 50 ms in, 100 ms out on every sound so nothing pops or clicks. Adjustable.
 - **Pad modes** — `R` retriggers from the top on every hit, `T` toggles stop on the second hit.
-- **Ending warning** — clips longer than 10 s blink green/yellow for their last 3 seconds.
+- **Ending warning** — clips longer than 10 s blink green/yellow for their last 3 seconds
+  (measured on the trimmed length, not the original file).
 - **Pages** — as many as you want, each with its own pads. Rename, duplicate, delete.
 - **Save / Load Page** — writes a `.json` with the audio embedded, so a board is one shareable file.
 - **Hotkeys** — `1`–`0` then `Q`–`M` fire pads #1–#36. `Space` stops all.
 - **Drag and drop** — drop many audio files at once to create many pads. Drop a saved `.json` to load a board.
 - **Per-pad volume**, master volume, move/duplicate/delete.
-- Formats: `.mp3` `.wav` `.ogg` `.m4a` `.aac` `.flac` `.webm`
+- **In / out points** per pad, non-destructive, saved with the board, with an optional destructive bake.
+- **Video import** — `.mp4` `.mov` `.m4v` `.webm` come in as audio only.
+- Audio formats: `.mp3` `.wav` `.ogg` `.m4a` `.aac` `.flac` `.opus` `.webm`
 
 ---
 

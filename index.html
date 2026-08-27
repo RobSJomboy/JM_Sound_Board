@@ -11,9 +11,12 @@
   HOW TO USE
    1. Save this file anywhere and double-click it. It opens in your browser.
    2. Click "+" to add a pad, or just drag audio files onto the grid.
+      Drop an .mp4 / .mov and the picture is thrown away - audio only is kept.
    3. Click a pad to play it. SPACE = stop everything.
-   4. Sounds are stored in your browser (IndexedDB) and survive a refresh.
-   5. "Save Page" writes a .json file with the audio embedded - email it to
+   4. Pad menu -> "Trim / in & out" sets in and out points on a waveform.
+      They save with the board and travel inside an exported page.
+   5. Sounds are stored in your browser (IndexedDB) and survive a refresh.
+   6. "Save Page" writes a .json file with the audio embedded - email it to
       anyone, they hit "Load Page" and get your exact board.
 
   COMPANION / STREAM DECK  (see the ? Help panel in the app for details)
@@ -317,6 +320,47 @@ table.cmds td:first-child{width:170px}
 .row2 .btn{width:auto;margin:0;padding:9px 16px;white-space:nowrap}
 .note{font-size:11.5px;color:var(--muted);margin-top:8px}
 
+/* ---------------- TRIM EDITOR ---------------- */
+#waveWrap{
+  position:relative;height:150px;background:#0d1219;border:1px solid var(--line);
+  border-radius:9px;overflow:hidden;margin:4px 0 10px;touch-action:none;
+}
+#waveCv{display:block;width:100%;height:100%}
+.wshade{position:absolute;top:0;bottom:0;background:rgba(6,9,14,.72);pointer-events:none}
+.whandle{
+  position:absolute;top:0;bottom:0;width:13px;margin-left:-6px;cursor:ew-resize;
+  display:flex;align-items:center;justify-content:center;z-index:3;
+}
+.whandle::before{content:"";position:absolute;top:0;bottom:0;width:2px;background:var(--gold)}
+.whandle i{
+  position:relative;width:11px;height:34px;border-radius:3px;background:var(--gold);
+  box-shadow:0 2px 8px rgba(0,0,0,.6);
+}
+.whandle i::after{
+  content:"";position:absolute;left:3px;right:3px;top:11px;height:12px;
+  border-top:1px solid rgba(0,0,0,.45);border-bottom:1px solid rgba(0,0,0,.45);
+}
+.whandle.out{margin-left:-7px}
+#wplay{position:absolute;top:0;bottom:0;width:2px;background:#fff;opacity:0;z-index:2;pointer-events:none}
+.tgrid{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.tfield{display:flex;flex-direction:column;gap:4px}
+.tfield span{font-size:9.5px;letter-spacing:.13em;color:var(--muted2);font-weight:700}
+.tfield input{
+  width:104px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;
+  padding:8px 10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;
+}
+.tfield input:focus{outline:none;border-color:var(--gold)}
+.tlen{
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:var(--gold);
+  background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:8px 12px;
+}
+.modal footer{
+  display:flex;gap:8px;align-items:center;padding:13px 20px;border-top:1px solid var(--line);
+  background:var(--panel);flex-wrap:wrap;
+}
+.modal footer .btn{width:auto;margin:0;padding:9px 15px}
+.modal footer .grow{flex:1}
+
 #toast{
   position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(70px);
   background:var(--panel3);border:1px solid var(--line2);border-radius:9px;padding:10px 16px;
@@ -394,7 +438,7 @@ table.cmds td:first-child{width:170px}
 
 <div id="pop"></div>
 <div id="toast"></div>
-<input type="file" id="filePick" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm" multiple class="hide">
+<input type="file" id="filePick" accept="audio/*,video/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm,.mp4,.mov,.m4v" multiple class="hide">
 <input type="file" id="jsonPick" accept=".json,application/json" class="hide">
 
 <!-- ============ COMPANION LINK MODAL ============ -->
@@ -465,6 +509,42 @@ node -e "const{WebSocketServer}=require('ws');const s=new WebSocketServer({port:
   </div>
 </div>
 
+<!-- ============ TRIM MODAL ============ -->
+<div class="overlay" id="trimModal">
+  <div class="modal" style="max-width:720px">
+    <header><h3>Trim &ndash; <span id="trimName" style="color:var(--gold)"></span></h3>
+      <button class="x" data-close>&times;</button></header>
+    <div class="body">
+      <div id="waveWrap">
+        <canvas id="waveCv"></canvas>
+        <div class="wshade" id="shadeA"></div>
+        <div class="wshade" id="shadeB"></div>
+        <div id="wplay"></div>
+        <div class="whandle in" id="handleIn"><i></i></div>
+        <div class="whandle out" id="handleOut"><i></i></div>
+      </div>
+      <div class="tgrid">
+        <div class="tfield"><span>IN POINT</span><input id="inSec" type="number" step="0.01" min="0"></div>
+        <div class="tfield"><span>OUT POINT</span><input id="outSec" type="number" step="0.01" min="0"></div>
+        <div class="tfield"><span>PLAYS FOR</span><div class="tlen" id="trimLen">0:00</div></div>
+        <div class="grow" style="flex:1"></div>
+        <button class="btn sm" id="trimPreview" style="width:auto;margin:0;padding:9px 15px">&#9654;&nbsp; Preview</button>
+        <button class="btn sm" id="trimReset" style="width:auto;margin:0;padding:9px 15px">&#8635;&nbsp; Full clip</button>
+      </div>
+      <p class="note">Drag the gold handles, or type exact seconds. The in/out points are saved with the
+        pad and travel inside <b>Save Page</b>, so the original file is never touched. Fades still apply at
+        both ends, so trims never click.</p>
+    </div>
+    <footer>
+      <button class="btn sm" id="trimBake" style="width:auto;margin:0;padding:9px 15px"
+        title="Rewrite the stored audio to just this selection - makes the pad and your saved .json much smaller">&#9986;&nbsp; Bake trim into file</button>
+      <span class="grow"></span>
+      <button class="btn sm" id="trimCancel" style="width:auto;margin:0;padding:9px 15px">Cancel</button>
+      <button class="btn gold sm" id="trimSave" style="width:auto;margin:0;padding:9px 18px">Save in / out</button>
+    </footer>
+  </div>
+</div>
+
 <!-- ============ HELP MODAL ============ -->
 <div class="overlay" id="helpModal">
   <div class="modal">
@@ -473,11 +553,35 @@ node -e "const{WebSocketServer}=require('ws');const s=new WebSocketServer({port:
       <h4>Basics</h4>
       <ul>
         <li>Click <b>+</b> (or the big dashed card) to add a pad. Drop audio files anywhere on the grid to create several at once.</li>
+        <li>Drop a <b>video</b> (<code>.mp4</code> <code>.mov</code> <code>.m4v</code> <code>.webm</code>) and the picture is thrown away on import &ndash; the pad keeps audio only.</li>
         <li>Drop a file <b>onto an existing pad</b> to replace its sound.</li>
         <li><b>Double-click the label</b> to rename. <b>&#8942;</b> opens the pad menu (volume, mode, move, delete).</li>
         <li>Every pad has an <b>R</b> / <b>T</b> chip: <b>R</b> = retrigger from the top on every hit, <b>T</b> = toggle (second hit stops it).</li>
         <li>Clips longer than 10s <b>blink green/yellow</b> for their last 3 seconds.</li>
         <li>Every sound gets a 50 ms fade-in and 100 ms fade-out so nothing pops. Tune it in the sidebar.</li>
+      </ul>
+      <h4>Trimming &ndash; in and out points</h4>
+      <ul>
+        <li>Pad <b>&#8942;</b> menu &rarr; <b>Trim / in &amp; out</b> opens a waveform. Drag the gold handles or
+          type exact seconds, hit <b>Preview</b> to hear just the selection.</li>
+        <li><b>Save in / out</b> stores the points on the pad. Nothing is destroyed &ndash; <b>Full clip</b> puts it
+          back at any time, and the points travel inside <b>Save Page</b>.</li>
+        <li>Trimmed pads show a <b>&#9986;</b> next to their length, and that length is what the pad plays.</li>
+        <li>Fades still apply at both edges, so a trim never clicks.</li>
+        <li><b>Bake trim into file</b> rewrites the stored audio down to just the selection. Use it after
+          importing a long video &ndash; it is the difference between a 40&nbsp;MB board and a 2&nbsp;MB one.
+          That one is destructive: audio outside the selection is gone.</li>
+      </ul>
+      <h4>Video files</h4>
+      <p>Dropping an <code>.mp4</code> decodes the audio track and stores that alone, so the video never
+        touches your board. Big video in, small audio out. Three things worth knowing:</p>
+      <ul>
+        <li>The extracted audio is written as <b>WAV</b>, not MP3 &ndash; browsers cannot write MP3 without a
+          bundled encoder. WAV is uncompressed, so <b>trim long clips and bake them</b> to keep the board small.</li>
+        <li>If stripping a small, heavily compressed clip would actually make it <i>bigger</i>, the app keeps the
+          original file instead and says so. Playback is audio-only either way.</li>
+        <li>Odd containers the fast decoder refuses are extracted in real time instead &ndash; a 30&nbsp;s clip
+          takes 30&nbsp;s, with progress shown. Rare, but it means almost anything imports.</li>
       </ul>
       <h4>Keyboard</h4>
       <ul>
@@ -616,7 +720,8 @@ function findButton(id){
   return null;
 }
 function newButton(o){
-  return Object.assign({ id:uid("b"), label:"", clip:null, stock:null, mode:"restart", vol:1, duration:0 }, o||{});
+  return Object.assign({ id:uid("b"), label:"", clip:null, stock:null, mode:"restart", vol:1,
+                         duration:0, in:0, out:null }, o||{});
 }
 
 /* ==================================================================
@@ -666,6 +771,20 @@ async function getBuffer(btn){
   }catch(e){ console.warn("decode failed",e); return null; }
 }
 
+/* Resolve a pad's in/out points against the real buffer.
+   btn.in defaults to 0, btn.out === null means "play to the end". */
+function clipRange(btn, buf){
+  const total = buf ? buf.duration : (btn.duration||0);
+  if(!total) return { a:0, b:0, len:0, total:0, trimmed:false };
+  const a = clamp(btn.in||0, 0, Math.max(0, total-0.02));
+  const b = clamp(btn.out==null ? total : btn.out, a+0.02, total);
+  return { a, b, len:b-a, total, trimmed:(a>0.001 || b < total-0.001) };
+}
+function padLen(btn){
+  const buf = btn.stock ? buffers.get("stock:"+btn.stock) : buffers.get(btn.clip);
+  return clipRange(btn, buf).len || 0;
+}
+
 function stopVoice(btnId, fadeMs){
   const v = voices.get(btnId);
   if(!v) return;
@@ -701,7 +820,8 @@ async function trigger(btn, forceMode){
   if(!buf){ toast("No audio loaded on <b>"+(btn.label||"that pad")+"</b>"); return; }
 
   const c=ac(), now=c.currentTime;
-  const dur = buf.duration;
+  const rng = clipRange(btn, buf);
+  const dur = rng.len;
   const vol = clamp(btn.vol==null?1:btn.vol, 0, 2);
   let fi = clamp(state.settings.fadeIn,0,4000)/1000;
   let fo = clamp(state.settings.fadeOut,0,8000)/1000;
@@ -715,7 +835,7 @@ async function trigger(btn, forceMode){
   gp.linearRampToValueAtTime(vol, now + Math.max(fi,0.002));
   gp.setValueAtTime(vol, now + Math.max(dur-fo, fi+0.002));
   gp.linearRampToValueAtTime(0, now + dur);
-  src.start(now);
+  src.start(now, rng.a, dur);
 
   const v = { src, gain:g, t0:now, dur, warnTimer:null, endTimer:null, warn:false };
   voices.set(btn.id, v);
@@ -894,7 +1014,7 @@ function cardFor(btn,i){
         '<button class="menu">&#8942;</button>'+
       '</div>'+
       '<div class="lbl"></div>'+
-      '<div class="meta"><span class="dur">'+(btn.duration?fmtTime(btn.duration):"--:--")+'</span>'+
+      '<div class="meta"><span class="dur">'+padDurLabel(btn)+'</span>'+
         '<span class="vv">'+(btn.vol!=null&&btn.vol!==1?Math.round(btn.vol*100)+"%":"")+'</span></div>'+
       '<div class="prog"><i></i></div>';
     el.querySelector(".lbl").textContent = btn.label || "UNTITLED";
@@ -927,6 +1047,12 @@ function cardFor(btn,i){
 
   paintCardEl(el,btn.id);
   return el;
+}
+
+function padDurLabel(btn){
+  const r = clipRange(btn, btn.stock?buffers.get("stock:"+btn.stock):buffers.get(btn.clip));
+  if(!r.total) return btn.duration?fmtTime(btn.duration):"--:--";
+  return (r.trimmed?"\u2702 ":"")+fmtTime(r.len);
 }
 
 function editLabel(lbl,btn){
@@ -965,10 +1091,99 @@ async function preloadPage(page){
       const buf=await getBuffer(b);
       if(buf){ b.duration=buf.duration;
         const el=document.querySelector('.card[data-id="'+b.id+'"] .dur');
-        if(el) el.textContent=fmtTime(buf.duration);
+        if(el) el.textContent=padDurLabel(b);
         saveState(); }
     }catch(e){}
   }
+}
+
+/* ==================================================================
+   5b. AUDIO FILE WRITING  (WAV encode, video -> audio strip, trim bake)
+   ================================================================== */
+function bufferToWav(buf, fromSec, toSec){
+  const sr=buf.sampleRate, ch=Math.min(2,buf.numberOfChannels);
+  const s0=Math.max(0, Math.floor((fromSec||0)*sr));
+  const s1=Math.min(buf.length, Math.floor((toSec==null?buf.duration:toSec)*sr));
+  const n=Math.max(0, s1-s0);
+  const ab=new ArrayBuffer(44+n*ch*2), v=new DataView(ab);
+  const ws=(o,str)=>{ for(let i=0;i<str.length;i++) v.setUint8(o+i, str.charCodeAt(i)); };
+  ws(0,"RIFF"); v.setUint32(4, 36+n*ch*2, true); ws(8,"WAVEfmt ");
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,ch,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*ch*2,true); v.setUint16(32,ch*2,true);
+  v.setUint16(34,16,true); ws(36,"data"); v.setUint32(40,n*ch*2,true);
+  const chans=[]; for(let c=0;c<ch;c++) chans.push(buf.getChannelData(c));
+  let o=44;
+  for(let i=0;i<n;i++){
+    for(let c=0;c<ch;c++){
+      let x=chans[c][s0+i];
+      x = x<-1?-1 : x>1?1 : x;
+      v.setInt16(o, x<0 ? x*0x8000 : x*0x7fff, true); o+=2;
+    }
+  }
+  return new Blob([ab],{type:"audio/wav"});
+}
+const VIDEO_RE = /\.(mp4|mov|m4v|webm|mkv|avi|mpg|mpeg|wmv)$/i;
+const isVideoFile = f => /^video\//.test(f.type) || VIDEO_RE.test(f.name);
+const fmtSize = b => b>1048576 ? (b/1048576).toFixed(1)+" MB" : Math.max(1,Math.round(b/1024))+" KB";
+
+/* Last resort for containers decodeAudioData refuses: play the file silently
+   through a <video> element and record the audio graph. Real time, so it is
+   only used when the fast path fails. */
+function captureElementAudio(file, onProgress){
+  return new Promise((resolve,reject)=>{
+    if(!window.MediaRecorder){ reject(new Error("no MediaRecorder")); return; }
+    const url=URL.createObjectURL(file);
+    const el=document.createElement("video");
+    el.src=url; el.playsInline=true; el.preload="auto";
+    let iv=null;
+    const fail=e=>{ clearInterval(iv); URL.revokeObjectURL(url); reject(e||new Error("cannot play file")); };
+    el.onerror=()=>fail();
+    el.onloadedmetadata=()=>{
+      let node;
+      const c=ac();
+      try{ node=c.createMediaElementSource(el); }catch(e){ fail(e); return; }
+      const dest=c.createMediaStreamDestination();
+      node.connect(dest);                       /* recorder only - never the speakers */
+      const mime=["audio/webm;codecs=opus","audio/webm","audio/mp4"]
+        .find(t=>MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+      let rec;
+      try{ rec=new MediaRecorder(dest.stream, mime?{mimeType:mime}:undefined); }
+      catch(e){ fail(e); return; }
+      const chunks=[];
+      rec.ondataavailable=e=>{ if(e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop=()=>{ clearInterval(iv); URL.revokeObjectURL(url);
+        resolve(new Blob(chunks,{type:mime||"audio/webm"})); };
+      el.onended=()=>{ try{ rec.stop(); }catch(e){} };
+      rec.start();
+      el.play().catch(fail);
+      iv=setInterval(()=>{ if(onProgress) onProgress(el.currentTime, el.duration||0); }, 250);
+    };
+  });
+}
+
+/* Decode anything droppable into an AudioBuffer + the blob we want to keep. */
+async function ingest(file){
+  const video = isVideoFile(file);
+  /* fast path: the Web Audio decoder reads the audio track straight out of the container */
+  try{
+    const buf = await decode(await file.arrayBuffer());
+    if(!video) return { buf, blob:file, name:file.name, converted:false };
+    const wav = bufferToWav(buf);
+    /* Stripping video normally shrinks things a lot, but uncompressed audio can
+       out-weigh a small, heavily compressed source. Keep whichever is smaller -
+       playback only ever touches the audio track either way. */
+    if(wav.size >= file.size){
+      return { buf, blob:file, name:file.name, converted:false, keptSource:true, wasSize:file.size, wouldBe:wav.size };
+    }
+    return { buf, blob:wav, name:file.name.replace(/\.[^.]+$/,"")+".wav", converted:true, wasSize:file.size };
+  }catch(e){ /* fall through */ }
+  if(!video && !/\.(mkv|avi|wmv)$/i.test(file.name)) throw new Error("decode failed");
+  toast("Stripping audio from <b>"+file.name+"</b> in real time&hellip;", 60000);
+  const blob = await captureElementAudio(file,(t,d)=>{
+    toast("Stripping audio &middot; <b>"+fmtTime(t)+"</b>"+(d?" / "+fmtTime(d):""), 60000);
+  });
+  const buf = await decode(await blob.arrayBuffer());
+  return { buf, blob, name:file.name.replace(/\.[^.]+$/,"")+".webm", converted:true, wasSize:file.size };
 }
 
 /* ==================================================================
@@ -988,26 +1203,36 @@ filePick.onchange=async ()=>{
 
 async function assignFile(btn,file){
   if(!file) return;
-  if(!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|m4a|aac|flac|webm|opus)$/i.test(file.name)){
-    toast("<b>"+file.name+"</b> is not an audio file"); return;
+  if(!/^audio\//.test(file.type) && !isVideoFile(file) &&
+     !/\.(mp3|wav|ogg|m4a|aac|flac|webm|opus)$/i.test(file.name)){
+    toast("<b>"+file.name+"</b> is not an audio or video file"); return;
   }
-  toast("Loading <b>"+file.name+"</b>&hellip;", 1200);
-  let buf;
-  try{ buf = await decode(await file.arrayBuffer()); }
-  catch(e){ toast("Could not decode <b>"+file.name+"</b>"); return; }
+  toast((isVideoFile(file)?"Extracting audio from <b>":"Loading <b>")+file.name+"</b>&hellip;", 4000);
+  let got;
+  try{ got = await ingest(file); }
+  catch(e){ toast("Could not read audio out of <b>"+file.name+"</b>"); return; }
+  const buf = got.buf;
   const old=btn.clip;
   const clipId=uid("c");
   try{
-    await dbPut(clipId,{ name:file.name, type:file.type, blob:file, duration:buf.duration });
+    await dbPut(clipId,{ name:got.name, type:got.blob.type, blob:got.blob, duration:buf.duration });
   }catch(e){
     /* private mode / storage blocked: the pad still works this session, it just will not survive a refresh */
     STORAGE_OK=false; flagNoStorage();
   }
   buffers.set(clipId,buf);
   btn.clip=clipId; btn.stock=null; btn.duration=buf.duration;
+  btn.in=0; btn.out=null;
   if(!btn.label) btn.label = file.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").slice(0,40);
   if(old && !state.pages.some(p=>p.buttons.some(b=>b.clip===old))){ buffers.delete(old); dbDel(old); }
   saveState();
+  if(got.converted){
+    toast("Video stripped to audio &middot; "+fmtSize(got.wasSize)+" &rarr; <b>"+fmtSize(got.blob.size)+
+          "</b>. Use <b>Trim</b> to cut it down.", 5000);
+  }else if(got.keptSource){
+    toast("Plays audio only. Kept the original file at <b>"+fmtSize(got.wasSize)+
+          "</b> &ndash; stripping it would have grown it to "+fmtSize(got.wouldBe)+".", 5500);
+  }
 }
 
 /* grid-level drop = create pads */
@@ -1052,6 +1277,7 @@ function padMenu(anchor,btn){
     '<button data-a="rename">&#9998;&nbsp; Rename</button>'+
     '<button data-a="file">&#8679;&nbsp; '+(btn.clip||btn.stock?"Replace audio":"Load audio")+'</button>'+
     '<button data-a="mode">&#8646;&nbsp; Mode: '+(btn.mode==="toggle"?"Toggle stop":"Retrigger")+'</button>'+
+    '<button data-a="trim">&#9986;&nbsp; Trim / in &amp; out</button>'+
     '<div class="lab">VOLUME <span id="pv">'+Math.round((btn.vol==null?1:btn.vol)*100)+'%</span></div>'+
     '<div class="slider"><input type="range" id="pvr" min="0" max="150" value="'+Math.round((btn.vol==null?1:btn.vol)*100)+'"></div>'+
     '<div class="sep"></div>'+
@@ -1072,6 +1298,7 @@ function padMenu(anchor,btn){
         if(a==="rename"){ const l=document.querySelector('.card[data-id="'+btn.id+'"] .lbl'); if(l) editLabel(l,btn); }
         if(a==="file") pickFileFor(btn);
         if(a==="mode"){ btn.mode=btn.mode==="toggle"?"restart":"toggle"; render(); }
+        if(a==="trim") openTrim(btn);
         if(a==="left" && i>0){ page.buttons.splice(i,1); page.buttons.splice(i-1,0,btn); render(); }
         if(a==="right" && i<page.buttons.length-1){ page.buttons.splice(i,1); page.buttons.splice(i+1,0,btn); render(); }
         if(a==="dupe"){ page.buttons.splice(i+1,0,Object.assign({},btn,{id:uid("b")})); render(); }
@@ -1133,7 +1360,8 @@ async function exportPages(pages,fileLabel){
   for(const p of pages){
     const pg={ name:p.name, buttons:[] };
     for(const b of p.buttons){
-      const o={ label:b.label, mode:b.mode, vol:b.vol, duration:b.duration };
+      const o={ label:b.label, mode:b.mode, vol:b.vol, duration:b.duration,
+                in:b.in||0, out:(b.out==null?null:b.out) };
       if(b.stock){ o.stock=b.stock; }
       else if(b.clip){
         const rec=await dbGet(b.clip);
@@ -1172,7 +1400,9 @@ async function importPayload(data){
     const page={ id:uid("p"), name, buttons:[] };
     for(const b of (pg.buttons||[])){
       const nb=newButton({ label:b.label||"", mode:b.mode==="toggle"?"toggle":"restart",
-                           vol:(typeof b.vol==="number"?b.vol:1), duration:b.duration||0 });
+                           vol:(typeof b.vol==="number"?b.vol:1), duration:b.duration||0,
+                           in:(typeof b.in==="number"?b.in:0),
+                           out:(typeof b.out==="number"?b.out:null) });
       if(b.stock && STOCK_GEN[b.stock]) nb.stock=b.stock;
       else if(b.audio&&b.audio.data){
         const blob=dataURLToBlob(b.audio.data);
@@ -1397,7 +1627,21 @@ $("#fadeOut").onchange=e=>{ state.settings.fadeOut=clamp(parseInt(e.target.value
   e.target.value=state.settings.fadeOut; saveState(); };
 
 function openModal(id){ $(id).classList.add("show"); }
-function closeModals(){ $$(".overlay").forEach(o=>o.classList.remove("show")); }
+function closeModals(){
+  revertTrimIfOpen();
+  $$(".overlay").forEach(o=>o.classList.remove("show"));
+}
+/* Esc, the X, and a backdrop click all behave like Cancel in the trim editor,
+   so in/out only stick when you actually press Save. */
+function revertTrimIfOpen(){
+  const m=document.getElementById("trimModal");
+  if(!m || !m.classList.contains("show") || !Trim.btn) return;
+  if(Trim.committed){ Trim.committed=false; }
+  else { Trim.btn.in=Trim.orig.in; Trim.btn.out=Trim.orig.out; }
+  stopVoice(Trim.btn.id,20);
+  cancelAnimationFrame(Trim.raf); Trim.raf=null;
+  document.getElementById("wplay").style.opacity=0;
+}
 $("#openHelp").onclick=$("#topHelp").onclick=()=>openModal("#helpModal");
 $("#openLink").onclick=()=>{ openModal("#linkModal"); Midi.init(); };
 $$("[data-close]").forEach(b=>b.onclick=closeModals);
@@ -1425,6 +1669,135 @@ $("#wsConnect").onclick=()=>{
 $("#midiEnable").onclick=async ()=>{ if(!Midi.access) await Midi.init(); Midi.enable($("#midiIn").value); };
 $("#midiBase").onchange=e=>{ state.settings.midiBase=clamp(parseInt(e.target.value,10)||36,0,120);
   e.target.value=state.settings.midiBase; saveState(); };
+
+/* ==================================================================
+   11b. TRIM EDITOR
+   ================================================================== */
+const Trim = { btn:null, buf:null, orig:null, raf:null, committed:false };
+
+async function openTrim(btn){
+  const buf = await getBuffer(btn);
+  if(!buf){ toast("Load audio onto this pad first"); return; }
+  Trim.btn=btn; Trim.buf=buf;
+  Trim.orig={ in:btn.in||0, out:(btn.out==null?null:btn.out) };
+  if(btn.in==null) btn.in=0;
+  $("#trimName").textContent = btn.label||"UNTITLED";
+  $("#trimBake").classList.toggle("hide", !!btn.stock);   /* stock pads have no stored file */
+  $("#inSec").max=buf.duration.toFixed(2);
+  $("#outSec").max=buf.duration.toFixed(2);
+  openModal("#trimModal");
+  requestAnimationFrame(()=>{ drawWave(); syncTrimUI(); });
+}
+function trimRange(){ return clipRange(Trim.btn, Trim.buf); }
+
+function drawWave(){
+  const cv=$("#waveCv"), wrap=$("#waveWrap");
+  if(!cv||!Trim.buf) return;
+  const dpr=Math.min(2, window.devicePixelRatio||1);
+  const w=wrap.clientWidth, h=wrap.clientHeight;
+  cv.width=Math.floor(w*dpr); cv.height=Math.floor(h*dpr);
+  const x=cv.getContext("2d");
+  x.setTransform(dpr,0,0,dpr,0,0);
+  x.clearRect(0,0,w,h);
+
+  const chans=[]; for(let c=0;c<Trim.buf.numberOfChannels;c++) chans.push(Trim.buf.getChannelData(c));
+  const n=Trim.buf.length, mid=h/2;
+  const step=Math.max(1, Math.floor(n/w));
+  x.strokeStyle="#48587a"; x.lineWidth=1;
+  x.beginPath();
+  for(let i=0;i<w;i++){
+    let lo=0, hi=0;
+    const s0=i*step, s1=Math.min(n, s0+step);
+    for(let j=s0;j<s1;j+=1){
+      for(let c=0;c<chans.length;c++){ const v=chans[c][j]; if(v<lo)lo=v; if(v>hi)hi=v; }
+    }
+    x.moveTo(i+0.5, mid - hi*mid*0.92);
+    x.lineTo(i+0.5, mid - lo*mid*0.92);
+  }
+  x.stroke();
+  x.strokeStyle="rgba(255,255,255,.10)"; x.beginPath();
+  x.moveTo(0,mid+0.5); x.lineTo(w,mid+0.5); x.stroke();
+}
+
+function syncTrimUI(){
+  const r=trimRange(), wrap=$("#waveWrap"), w=wrap.clientWidth||1;
+  const pa=(r.a/r.total)*100, pb=(r.b/r.total)*100;
+  $("#handleIn").style.left=pa+"%";
+  $("#handleOut").style.left=pb+"%";
+  $("#shadeA").style.left="0%"; $("#shadeA").style.width=pa+"%";
+  $("#shadeB").style.left=pb+"%"; $("#shadeB").style.width=Math.max(0,100-pb)+"%";
+  if(document.activeElement!==$("#inSec"))  $("#inSec").value=r.a.toFixed(2);
+  if(document.activeElement!==$("#outSec")) $("#outSec").value=r.b.toFixed(2);
+  $("#trimLen").textContent=fmtTime(r.len)+" ("+r.len.toFixed(2)+"s)";
+}
+
+function dragHandle(el, which){
+  el.addEventListener("pointerdown",e=>{
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const wrap=$("#waveWrap");
+    const move=ev=>{
+      const rect=wrap.getBoundingClientRect();
+      const p=clamp((ev.clientX-rect.left)/rect.width,0,1);
+      const t=p*Trim.buf.duration;
+      if(which==="in") Trim.btn.in = Math.min(t, (Trim.btn.out==null?Trim.buf.duration:Trim.btn.out)-0.05);
+      else Trim.btn.out = Math.max(t, (Trim.btn.in||0)+0.05);
+      syncTrimUI();
+    };
+    const up=()=>{ el.removeEventListener("pointermove",move); el.removeEventListener("pointerup",up); };
+    el.addEventListener("pointermove",move); el.addEventListener("pointerup",up);
+  });
+}
+dragHandle($("#handleIn"),"in");
+dragHandle($("#handleOut"),"out");
+
+$("#inSec").oninput=()=>{ const v=parseFloat($("#inSec").value);
+  if(isFinite(v)){ Trim.btn.in=clamp(v,0,(Trim.btn.out==null?Trim.buf.duration:Trim.btn.out)-0.05); syncTrimUI(); } };
+$("#outSec").oninput=()=>{ const v=parseFloat($("#outSec").value);
+  if(isFinite(v)){ Trim.btn.out=clamp(v,(Trim.btn.in||0)+0.05,Trim.buf.duration); syncTrimUI(); } };
+$("#trimReset").onclick=()=>{ Trim.btn.in=0; Trim.btn.out=null; syncTrimUI(); };
+$("#trimPreview").onclick=()=>{
+  stopVoice(Trim.btn.id,20);
+  trigger(Trim.btn,"restart");
+  const wrap=$("#waveWrap"), ph=$("#wplay");
+  cancelAnimationFrame(Trim.raf);
+  const step=()=>{
+    const v=voices.get(Trim.btn.id);
+    if(!v){ ph.style.opacity=0; Trim.raf=null; return; }
+    const t=clamp(v.t0!=null ? (ac().currentTime-v.t0) : 0, 0, v.dur);
+    ph.style.opacity=1;
+    ph.style.left=(((trimRange().a+t)/Trim.buf.duration)*100)+"%";
+    Trim.raf=requestAnimationFrame(step);
+  };
+  Trim.raf=requestAnimationFrame(step);
+};
+$("#trimCancel").onclick=()=>{ closeModals(); render(); };
+$("#trimSave").onclick=()=>{
+  const r=trimRange();
+  Trim.committed=true;
+  saveState(); closeModals(); render();
+  toast(r.trimmed ? "Trimmed to <b>"+r.len.toFixed(2)+"s</b>" : "Playing the full clip");
+};
+$("#trimBake").onclick=async ()=>{
+  const btn=Trim.btn, buf=Trim.buf;
+  if(!btn||btn.stock) return;
+  const r=clipRange(btn,buf);
+  if(!r.trimmed){ toast("Nothing trimmed yet"); return; }
+  if(!confirm("Rewrite the stored audio to just this "+r.len.toFixed(2)+"s selection?\n\nThe pad and your saved .json get smaller. The part outside the selection is gone for good.")) return;
+  const blob=bufferToWav(buf, r.a, r.b);
+  const newBuf=await decode(await blob.arrayBuffer());
+  const old=btn.clip, id=uid("c");
+  const rec=old?await dbGet(old):null;
+  const nm=((rec&&rec.name)||"clip").replace(/\.[^.]+$/,"")+"-trim.wav";
+  try{ await dbPut(id,{ name:nm, type:"audio/wav", blob, duration:newBuf.duration }); }
+  catch(e){ STORAGE_OK=false; flagNoStorage(); }
+  buffers.set(id,newBuf);
+  btn.clip=id; btn.in=0; btn.out=null; btn.duration=newBuf.duration;
+  if(old && !state.pages.some(p=>p.buttons.some(b=>b.clip===old))){ buffers.delete(old); dbDel(old); }
+  Trim.buf=newBuf; Trim.orig={in:0,out:null};
+  saveState(); drawWave(); syncTrimUI(); render();
+  toast("Baked &middot; stored file is now <b>"+fmtSize(blob.size)+"</b>", 3000);
+};
+window.addEventListener("resize",()=>{ if($("#trimModal").classList.contains("show")){ drawWave(); syncTrimUI(); } });
 
 /* keyboard */
 document.addEventListener("keydown",e=>{
